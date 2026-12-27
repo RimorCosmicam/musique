@@ -1,0 +1,31 @@
+name: windows
+on: { push: { branches: [windows, main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: windows-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet publish win/Musique.csproj -c Release -r win-x64 --self-contained -o out/app
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: out/app, retention-days: 5, compression-level: 1 }
+  engine:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { part: [score chart, engine, onboarding, codec, claude] } }
+    env: { MUSIQUE_CODEC: '${{ github.workspace }}\out\app\Musique.exe', GH_TOKEN: '${{ github.token }}', PART: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: out/app }
+      - shell: bash
+        run: |
+          mkdir -p data; gh release download sounds -p sounds.zip -D data; 7z x -y -odata data/sounds.zip > /dev/null
+          case "$PART" in
+            codec) node scripts/align.mjs;;
+            claude) node -e "import('./server/claude.mjs').then(async c => { console.log(await c.authStatus()); await c.install(); console.log('installed and signed by Anthropic', await c.authStatus()); process.exit(0) })" && MUSIQUE_EXPECT_CLAUDE=1 node --test --test-name-pattern "signed by Anthropic" test/onboarding.test.mjs;;
+            *) node --test $(printf 'test/%s.test.mjs ' $PART);;
+          esac

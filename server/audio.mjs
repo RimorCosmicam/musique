@@ -1,5 +1,6 @@
-// Loudness, limiting and file formats, using only what every Mac already has (afconvert).
+// Loudness, limiting and file formats, using what the system already has: afconvert on a Mac, Media Foundation on Windows, reached through Musique.exe.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { execFile, execFileSync } from 'node:child_process';
+const WIN = process.platform === 'win32', CODEC = process.env.MUSIQUE_CODEC || '';
 const tmp = ext => path.join(os.tmpdir(), `musique-${crypto.randomBytes(6).toString('hex')}.${ext}`);
 
 /** Integrated loudness in LUFS (ITU-R BS.1770: K-weighting, 400 ms blocks, two gates). x is interleaved stereo. */
@@ -23,9 +24,9 @@ export function limit(x, SR, gain, also = [], ceiling = .82) {
 function wav(x, SR, bits) { const data = Buffer.from(x.buffer, x.byteOffset, x.byteLength), h = Buffer.alloc(44), f = bits / 8; h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(bits === 32 ? 3 : 1, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(SR, 24); h.writeUInt32LE(SR * 2 * f, 28); h.writeUInt16LE(2 * f, 32); h.writeUInt16LE(bits, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40); return Buffer.concat([h, data]); }
 /** Saves interleaved stereo (Float32Array or Int16Array) as AAC. */
 export async function encode(x, SR, out, rate) {
-  const w = tmp('wav'), part = out + '.part.m4a'; try { fs.writeFileSync(w, wav(x, SR, x instanceof Float32Array ? 32 : 16)); await new Promise((ok, no) => execFile('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', String(rate), '-q', '127', '-s', '2', w, part], (e, _, err) => e ? no(new Error(`Couldn't save the audio: ${err || e.message}`)) : ok())); fs.renameSync(part, out); } finally { fs.rmSync(w, { force: true }); fs.rmSync(part, { force: true }); }
+  const w = tmp('wav'), part = out + '.part.m4a'; try { fs.writeFileSync(w, wav(x, SR, x instanceof Float32Array ? 32 : 16)); await new Promise((ok, no) => execFile(...(WIN ? [CODEC, ['--encode', w, part, String(rate)]] : ['/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', String(rate), '-q', '127', '-s', '2', w, part]]), { windowsHide: true }, (e, _, err) => e ? no(new Error(`Couldn't save the audio: ${err || e.message}`)) : ok())); fs.renameSync(part, out); } finally { fs.rmSync(w, { force: true }); fs.rmSync(part, { force: true }); }
 }
 /** Reads any audio file as interleaved 16-bit samples. */
 export function decode(file) {
-  const w = tmp('wav'); try { execFileSync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16', file, w]); const b = fs.readFileSync(w); let o = 12; while (b.toString('latin1', o, o + 4) !== 'data') o += 8 + b.readUInt32LE(o + 4) + (b.readUInt32LE(o + 4) & 1); const n = Math.min(b.readUInt32LE(o + 4), b.length - o - 8) & ~3; return new Int16Array(b.buffer.slice(b.byteOffset + o + 8, b.byteOffset + o + 8 + n)); } finally { fs.rmSync(w, { force: true }); }
+  const w = tmp('wav'); try { execFileSync(...(WIN ? [CODEC, ['--decode', file, w]] : ['/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16', file, w]]), { windowsHide: true }); const b = fs.readFileSync(w); let o = 12; while (b.toString('latin1', o, o + 4) !== 'data') o += 8 + b.readUInt32LE(o + 4) + (b.readUInt32LE(o + 4) & 1); const n = Math.min(b.readUInt32LE(o + 4), b.length - o - 8) & ~3; return new Int16Array(b.buffer.slice(b.byteOffset + o + 8, b.byteOffset + o + 8 + n)); } finally { fs.rmSync(w, { force: true }); }
 }

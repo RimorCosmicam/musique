@@ -1,10 +1,10 @@
 // A new listener with nothing installed: install, sign in, be refused, cancel, and pay per use within a budget.
 import test, { after } from 'node:test'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-const PORT = 4752, base = `http://localhost:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'musique-new-')), bin = path.join(dir, 'claude'), installer = path.join(dir, 'install.sh'), mode = m => fs.writeFileSync(path.join(dir, '.mode'), m);
-const good = `cp "${path.join(import.meta.dirname, 'fake-claude.mjs')}" "${bin}.mjs"\nprintf '#!/bin/sh\\nexec "${process.execPath}" "${bin}.mjs" "$@"\\n' > "${bin}"\nchmod +x "${bin}"\n`;
-mode('out'); fs.writeFileSync(installer, 'echo "no network" >&2; exit 1\n');
+const PORT = 4752, base = `http://localhost:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'musique-new-')), WIN = process.platform === 'win32', bin = path.join(dir, 'claude.mjs'), installer = path.join(dir, WIN ? 'install.ps1' : 'install.sh'), fake = path.join(import.meta.dirname, 'fake-claude.mjs'), mode = m => fs.writeFileSync(path.join(dir, '.mode'), m);
+const good = WIN ? `Copy-Item '${fake}' '${bin}'\n` : `cp "${fake}" "${bin}"\n`;
+mode('out'); fs.writeFileSync(installer, WIN ? '[Console]::Error.WriteLine("no network"); exit 1\n' : 'echo "no network" >&2; exit 1\n');
 const srv = spawn(process.execPath, ['server/index.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT, MUSIQUE_DATA: path.join(dir, 'data'), MUSIQUE_CLAUDE: bin, MUSIQUE_INSTALLER: installer }, stdio: 'ignore' }), ctl = new AbortController();
-after(async () => { ctl.abort(); const gone = new Promise(r => srv.once('exit', r)); srv.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => { ctl.abort(); const gone = new Promise(r => srv.once('exit', r)); srv.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 const state = () => fetch(base + '/api/state').then(r => r.json()), post = (p, b = {}) => fetch(`${base}/api/${p}`, { method: 'POST', headers: { 'x-musique': '1' }, body: JSON.stringify(b) }).then(r => r.json());
 const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const s = await state().catch(() => null); if (s && f(s)) return s; if (Date.now() > end) throw new Error('Timed out: ' + JSON.stringify(s && { why: s.why, auth: s.auth, spent: s.spent })); await new Promise(r => setTimeout(r, 60)); } };
 test('a new Mac: install, sign in, and stay within budget', async () => {
@@ -20,8 +20,8 @@ test('a new Mac: install, sign in, and stay within budget', async () => {
   s = await until(s => s.why === 'budget' && !s.jobs.length); assert.ok(s.spent >= 1 && s.spent < 2, `spent ${s.spent}`); assert.ok(s.albums.length < 5);
   await post('login', { account: 'plan' }); s = await until(s => s.why !== 'budget' && s.albums.length === 5); assert.ok(s.spent < 2, 'plan use is not billed');
 });
-test('only Claude Code signed by Anthropic is accepted', { skip: process.platform !== 'darwin' }, async () => {
-  const { genuine } = await import('../server/claude.mjs'), real = path.join(os.homedir(), '.local/bin/claude'); assert.equal(await genuine('/bin/ls'), false); if (fs.existsSync(real)) assert.equal(await genuine(real), true);
+test('only Claude Code signed by Anthropic is accepted', { skip: !['darwin', 'win32'].includes(process.platform) }, async () => {
+  const { genuine } = await import('../server/claude.mjs'), real = path.join(os.homedir(), '.local', 'bin', WIN ? 'claude.exe' : 'claude'); assert.equal(await genuine(WIN ? 'C:\\Windows\\System32\\curl.exe' : '/bin/ls'), false); if (process.env.MUSIQUE_EXPECT_CLAUDE) assert.ok(fs.existsSync(real)); if (fs.existsSync(real)) assert.equal(await genuine(real), true);
 });
 
 test('a shared copy takes only Console accounts, with its own sign-in', async () => {

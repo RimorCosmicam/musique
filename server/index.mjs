@@ -34,6 +34,8 @@ const post = {
   async genres({ genres }) { const g = [...new Set(genres)].filter(x => GENRES.some(y => y.name === x)); if (g.length !== 5) throw new Error('Pick five genres'); if (!live.step) await interview(g); },
   async answer({ answers }) { if (Array.isArray(answers) && !live.step) await answer(answers); },
   async album({ artist }) { await newAlbum(artist ? String(artist) : null); },
+  // Windows can't ask a program to finish politely, so the app does it here.
+  quit() { setTimeout(() => { stopAll(); flush(); process.exit(0); }, 50); },
   unask() { db.pending = null; },
   settings(b) { const s = db.settings; if (['opus', 'sonnet', 'haiku'].includes(b.model)) s.model = b.model; if (b.cap >= .1 && b.cap <= 1) s.cap = +b.cap; if (b.budget >= .5 && b.budget <= 100) s.budget = +b.budget; if (b.ahead >= 2 && b.ahead <= 20) s.ahead = Math.round(b.ahead); if (typeof b.paused === 'boolean') { s.paused = b.paused; if (b.paused) stopAll(); } if (typeof b.taste === 'string') db.taste = b.taste.slice(0, 900); },
   rate({ id, rating }) { const t = track(id); if (t && [-1, 0, 1].includes(rating)) t.rating = rating; },
