@@ -1,0 +1,18 @@
+name: probe
+on: { push: { branches: [windows], paths: ['.github/workflows/probe.yml'] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption; [Environment]::OSVersion.Version.ToString(); "cpus $env:NUMBER_OF_PROCESSORS"
+          dotnet --list-sdks; node --version; "npm $(npm --version)"
+          "MF: " + (Test-Path C:\Windows\System32\mfplat.dll) + " aac enc " + (Test-Path C:\Windows\System32\mfaacenc.dll) + " readwrite " + (Test-Path C:\Windows\System32\mfreadwrite.dll)
+          Get-WindowsFeature Server-Media-Foundation -ErrorAction SilentlyContinue | Format-Table Name, InstallState
+          "audio devices: " + (Get-CimInstance Win32_SoundDevice | Measure-Object).Count
+          Add-Type -AssemblyName System.Drawing; "fonts: " + (((New-Object System.Drawing.Text.InstalledFontCollection).Families.Name) -join ', ')
+          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+          $i = Invoke-RestMethod https://claude.ai/install.ps1; "installer $($i.Length) chars"; $i.Substring(0, [Math]::Min(3500, $i.Length))
