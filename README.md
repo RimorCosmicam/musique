@@ -2,13 +2,13 @@
 
 A native Mac music player where Claude writes all the music.
 
-![Musique's play page: a wall of album sleeves designed by Claude](docs/play.png)
+![Musique: the playing record on the left in its sleeve's colours, the library on the right](docs/home.png)
 
-Pick five genres and answer a few questions. Claude plans an album for each, designs the sleeves, and writes the tracks as code. Recorded instruments, synths, drum machines and chopped breaks play them. It keeps writing a few tracks ahead of you, and what you love, skip and say shapes what comes next. Before it makes anything you ask for, it asks you at least three questions.
+Pick five genres and answer a few questions. Claude plans an album for each, designs the sleeves, and writes the tracks as code. Recorded instruments, synths, drum machines and chopped breaks play them. The timeline is the whole song drawn as notes, and you click or drag it to seek. Every band has a page where you can ask it for another album, or you can have a new band invented. Claude keeps writing a few tracks ahead of you, and what you love, skip and say shapes what comes next. Before it makes anything you ask for, it asks you at least three questions.
 
 | The notes, as they play | The code behind them |
 |---|---|
-| ![Now playing, with every note crossing a playhead](docs/now.png) | ![The score code, following the music](docs/code.png) |
+| ![The score, with every note crossing a playhead](docs/now.png) | ![The score code, following the music](docs/code.png) |
 
 ## Install
 

@@ -27,7 +27,7 @@ import Foundation
     var smart: [Playlist] {
         let r = ready
         func make(_ n: String, _ a: String, _ t: [Track]) -> Playlist { Playlist(id: "s:" + n, by: "smart", name: n, about: a, tracks: t.map(\.id)) }
-        return [make("loved", "Everything you gave a heart", r.filter { $0.rating == 1 }), make("most played", "What you keep coming back to", r.filter { $0.plays > 1 }.sorted { $0.plays > $1.plays }), make("not heard yet", "Written for you, waiting", fresh)].filter { !$0.tracks.isEmpty }
+        return [make("Loved", "Everything you gave a heart", r.filter { $0.rating == 1 }), make("Most played", "What you keep coming back to", r.filter { $0.plays > 1 }.sorted { $0.plays > $1.plays }), make("Not heard yet", "Written for you, waiting", fresh)].filter { !$0.tracks.isEmpty }
     }
     var playlists: [Playlist] { (lib?.playlists ?? []) + smart }
 

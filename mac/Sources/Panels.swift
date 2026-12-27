@@ -3,7 +3,7 @@ import SwiftUI
 struct SidePanel: View {
     @EnvironmentObject var nav: Nav; let side: Side
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) { HStack { Text(side == .talk ? "talk to claude" : "up next").font(.ui(27, .light)).tracking(-0.4); Spacer(); Button("Close") { nav.side = nil }.buttonStyle(Plain()).foregroundStyle(Color.soft).font(.ui(14)) }; if side == .talk { Talk() } else { UpNext() } }.padding(.horizontal, 22).padding(.top, 2).padding(.bottom, 18)
+        VStack(alignment: .leading, spacing: 10) { HStack { Title(side == .talk ? "Talk to Claude" : "Up Next"); Spacer(); Button("Close") { nav.side = nil }.buttonStyle(Plain()).foregroundStyle(Color.soft).font(.ui(14)) }; if side == .talk { Talk() } else { UpNext() } }.padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 20)
     }
 }
 struct UpNext: View {
@@ -39,46 +39,52 @@ struct Talk: View {
 
 /// Claude's questions. Every one gets an answer, even if it's "You decide", before anything is written.
 struct Questions: View {
-    let pending: Pending, action: String; var big = false; let done: ([String]) -> Void
+    let pending: Pending, action: String; var big = false, back = Color.paper; let done: ([String]) -> Void
     @State private var picks: [Int: String] = [:]; @State private var own: [Int: String] = [:]
     private func answer(_ i: Int) -> String { let o = (own[i] ?? "").trimmingCharacters(in: .whitespaces); return o.isEmpty ? picks[i] ?? "" : o }
     var body: some View {
         let left = pending.questions.indices.filter { answer($0).isEmpty }.count
-        VStack(alignment: .leading, spacing: big ? 26 : 14) {
-            ScrollView { VStack(alignment: .leading, spacing: big ? 30 : 18) { ForEach(Array(pending.questions.enumerated()), id: \.offset) { i, q in
-                VStack(alignment: .leading, spacing: big ? 8 : 5) {
-                    Text(q.q).font(.ui(big ? 26 : 15, big ? .light : .bold)).fixedSize(horizontal: false, vertical: true)
-                    Flow(dx: big ? 20 : 12, dy: big ? 6 : 3) { ForEach(q.options + ["You decide"], id: \.self) { o in let on = answer(i) == o
-                        Button { picks[i] = on ? nil : o; own[i] = nil } label: { Text(o).font(.ui(big ? 19 : 15, on ? .bold : .plain)).multilineTextAlignment(.leading) }.buttonStyle(Plain(hover: on ? nil : .ink)).foregroundStyle(on ? Color.hot : Color.soft).accessibilityAddTraits(on ? .isSelected : []) } }
-                    TextField("", text: Binding(get: { own[i] ?? "" }, set: { own[i] = $0 }), prompt: Text("or in your own words").foregroundStyle(Color.faint)).textFieldStyle(.plain).font(.ui(big ? 17 : 14)).padding(.vertical, 3).frame(maxWidth: big ? 420 : .infinity).overlay(alignment: .bottom) { Rectangle().fill(Color.rule).frame(height: 1) }.accessibilityLabel(q.q)
+        VStack(alignment: .leading, spacing: big ? 20 : 14) {
+            ScrollView { VStack(alignment: .leading, spacing: big ? 28 : 20) { ForEach(Array(pending.questions.enumerated()), id: \.offset) { i, q in
+                VStack(alignment: .leading, spacing: big ? 10 : 7) {
+                    Text(q.q).font(.ui(big ? 19 : 15, .bold)).fixedSize(horizontal: false, vertical: true)
+                    Flow(dx: 6, dy: 6) {
+                        ForEach(q.options + ["You decide"], id: \.self) { o in let on = answer(i) == o
+                            Button { picks[i] = on ? nil : o; own[i] = nil } label: { Text(o).font(.ui(big ? 15 : 14, .medium)).multilineTextAlignment(.leading).padding(.horizontal, big ? 13 : 9).padding(.vertical, big ? 8 : 5).background { if on { Rectangle() } else { Rectangle().strokeBorder(lineWidth: 1.5).opacity(0.3) } }.foregroundStyle(on ? AnyShapeStyle(back) : AnyShapeStyle(.foreground)) }.buttonStyle(Plain(hover: nil)).accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                    TextField("", text: Binding(get: { own[i] ?? "" }, set: { own[i] = $0 }), prompt: Text("Or in your own words").foregroundStyle(.foreground.opacity(0.65))).textFieldStyle(.plain).font(.ui(big ? 15 : 14)).padding(.vertical, 4).frame(maxWidth: big ? 420 : .infinity).overlay(alignment: .bottom) { Rectangle().opacity(0.3).frame(height: 1) }.accessibilityLabel(q.q)
                 } } }.frame(maxWidth: .infinity, alignment: .leading) }
-            HStack(spacing: 14) {
-                Button { done(pending.questions.indices.map(answer)) } label: { Text(left == 0 ? action : "\(left) more to answer").font(.ui(big ? 19 : 15, .medium)).padding(.horizontal, big ? 26 : 16).padding(.vertical, big ? 12 : 8).background(left == 0 ? AnyShapeStyle(.heat) : AnyShapeStyle(Color.rule)).foregroundStyle(left == 0 ? .white : Color.soft) }.buttonStyle(Plain(hover: nil)).disabled(left > 0)
-            }
+            Button(left == 0 ? action : "\(left) more to answer") { done(pending.questions.indices.map(answer)) }.buttonStyle(Solid(text: back, size: big ? 16 : 14)).disabled(left > 0)
         }
     }
 }
 
+/// Onboarding, set like a sleeve: one flat colour and very large type.
 struct Welcome: View {
     @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav; let lib: Library; @State private var picks: [String] = []; @State private var over: String?
+    static let red = Color(hex: "#c92c17"), cream = Color(hex: "#fff6e8")
     var body: some View {
-        Group { if nav.account || !lib.auth.signedIn && !lib.settings.onboarded { sign } else if lib.auth.step == "asking" || lib.auth.step == "noting" { think } else if let p = lib.pending, p.kind == "genres" { asked(p) } else { pick } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color(hex: "#1b0f16")).foregroundStyle(Color(hex: "#f8eef3")).ignoresSafeArea().environment(\.colorScheme, .dark)
+        Group { if nav.account || !lib.auth.signedIn && !lib.settings.onboarded { sign } else if lib.auth.step == "asking" || lib.auth.step == "noting" { think } else if let p = lib.pending, p.kind == "genres" { asked(p) } else { pick } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Self.red).foregroundStyle(Self.cream).font(.ui(16)).ignoresSafeArea().environment(\.colorScheme, .dark)
     }
     var sign: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: -34) { Text("music nobody"); Text("has heard yet") }.font(.ui(104, .thin)).tracking(-4).fixedSize().accessibilityElement(children: .combine)
-            Text("Claude writes every track in here for you, as code. Synths and recorded instruments play it.").font(.ui(20, .light)).frame(maxWidth: 560, alignment: .leading)
-            step
-            if !lib.auth.problem.isEmpty && lib.auth.step == nil { Text(lib.auth.problem).font(.ui(16, .medium)).foregroundStyle(Color(hex: "#ff9ec1")).frame(maxWidth: 560, alignment: .leading).textSelection(.enabled) }
-            if nav.account && lib.auth.step == nil { quiet("Back to the music") { nav.account = false } }
-        }.padding(52)
+        GeometryReader { g in
+            VStack(alignment: .leading, spacing: 22) {
+                let big = min(132, g.size.width * 0.115)
+                VStack(alignment: .leading, spacing: -big * 0.3) { Text("Music nobody"); Text("has heard yet") }.font(.ui(big, .show)).fixedSize().accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                Text("Claude writes every track in here for you, as code. Synths and recorded instruments play it.").font(.ui(18)).frame(maxWidth: 560, alignment: .leading)
+                step
+                if !lib.auth.problem.isEmpty && lib.auth.step == nil { Text(lib.auth.problem).font(.ui(15, .bold)).frame(maxWidth: 560, alignment: .leading).textSelection(.enabled) }
+                if nav.account && lib.auth.step == nil { quiet("Back to the Music") { nav.account = false } }
+            }.padding(.horizontal, 52).padding(.top, 56).frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+        }
     }
     /// Install Claude Code if it's missing, then sign in to it. Both are Anthropic's own; Musique only starts them.
     @ViewBuilder var step: some View {
         if lib.auth.step == "installing" {
-            HStack(spacing: 14) { ProgressView().controlSize(.small); Text("Installing Claude Code. This can take a few minutes.").font(.ui(19)) }
+            HStack(spacing: 14) { ProgressView().controlSize(.small); Text("Installing Claude Code. This can take a few minutes.").font(.ui(17, .medium)) }
         } else if lib.auth.step == "signing" {
-            HStack(spacing: 14) { ProgressView().controlSize(.small); Text("Finish signing in to Claude Code in your browser.").font(.ui(19)); quiet("Cancel") { engine.send("cancel") } }
+            HStack(spacing: 14) { ProgressView().controlSize(.small); Text("Finish signing in to Claude Code in your browser.").font(.ui(17, .medium)); quiet("Cancel") { engine.send("cancel") } }
         } else if !lib.auth.installed {
             cta("Install Claude Code", false) { engine.send("install") }
             note("Musique writes through Claude Code, Anthropic's own app. This runs Anthropic's installer, which puts it in your home folder.")
@@ -88,29 +94,30 @@ struct Welcome: View {
         }
     }
     func sign(_ account: String) { Task { if await engine.post("login", ["account": account])?["ok"] as? Bool == true { nav.account = false } } }
-    func note(_ t: String) -> some View { Text(t).font(.ui(15)).foregroundStyle(Color(hex: "#c4aeb9")).frame(maxWidth: 560, alignment: .leading) }
-    func quiet(_ t: String, _ go: @escaping () -> Void) -> some View { Button(t, action: go).buttonStyle(Plain(hover: .white)).font(.ui(17, .medium)).foregroundStyle(Color(hex: "#ff9ec1")) }
+    func note(_ t: String) -> some View { Text(t).font(.ui(14)).frame(maxWidth: 560, alignment: .leading) }
+    func quiet(_ t: String, _ go: @escaping () -> Void) -> some View { Button(action: go) { Text(t).font(.ui(15, .bold)).underline() }.buttonStyle(Plain(hover: nil)) }
+    func cta(_ t: String, _ off: Bool, _ go: @escaping () -> Void) -> some View { Button(t, action: go).buttonStyle(Solid(fill: Self.cream, text: Self.red, size: 17)).disabled(off) }
     var think: some View {
-        VStack(alignment: .leading, spacing: 20) { Text(lib.auth.step == "asking" ? "one moment" : "got it").font(.ui(100, .thin)).tracking(-4); HStack(spacing: 14) { ProgressView().controlSize(.small); Text(lib.auth.step == "asking" ? "Claude is thinking of what to ask you." : "Claude is taking notes, then it starts writing.").font(.ui(19, .light)) } }.padding(52)
+        VStack(alignment: .leading, spacing: 16) { Title(lib.auth.step == "asking" ? "One moment" : "Got it", 96); HStack(spacing: 14) { ProgressView().controlSize(.small); Text(lib.auth.step == "asking" ? "Claude is thinking of what to ask you." : "Claude is taking notes, then it starts writing.").font(.ui(17, .medium)) } }.padding(.horizontal, 52).padding(.top, 56)
     }
     func asked(_ p: Pending) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("a few questions").font(.ui(80, .thin)).tracking(-3); Text("So the music is yours and nobody else's.").font(.ui(19, .light)).padding(.bottom, 24)
-            Questions(pending: p, action: "Start Writing", big: true) { a in nav.page = .play; engine.send("answer", ["answers": a]) }.id(p.id)
+            Title("A few questions", 64); Text("So the music is yours and nobody else's.").font(.ui(17)).padding(.bottom, 24)
+            Questions(pending: p, action: "Start Writing", big: true, back: Self.red) { a in nav.page = .home; engine.send("answer", ["answers": a]) }.id(p.id)
             quiet("Back to Genres") { engine.send("unask") }.padding(.top, 16)
-        }.padding(.horizontal, 52).padding(.top, 40).padding(.bottom, 30)
+        }.tint(Self.cream).padding(.horizontal, 52).padding(.top, 48).padding(.bottom, 30)
     }
     var pick: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView { VStack(alignment: .leading, spacing: 0) {
-                Text("pick five").font(.ui(100, .thin)).tracking(-4); Text("Claude asks you a few questions, then plans an album for each.").font(.ui(19, .light)).padding(.bottom, 26)
-                Flow { ForEach(lib.genres) { g in let on = picks.contains(g.name); Button { if on { picks.removeAll { $0 == g.name } } else if picks.count < 5 { picks.append(g.name) } else { engine.say("That's five. Take one away first") } } label: { Text(g.name).font(.ui(40, on ? .medium : .thin)).tracking(-1) }.buttonStyle(Plain(hover: on ? nil : .white)).foregroundStyle(on ? Color(hex: "#ff4d8f") : Color(hex: "#b39ba7")).onHover { if $0 { over = g.name } }.help(g.about).accessibilityAddTraits(on ? .isSelected : []) } }
-            }.padding(.horizontal, 52).padding(.top, 40).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading) }
-            HStack { Text(lib.genres.first { $0.name == over }?.about ?? (picks.isEmpty ? "Point at a genre to see what it means here." : picks.joined(separator: ", "))).font(.ui(18, .light)); Spacer(); if nav.regenre { Button("Cancel") { nav.regenre = false }.buttonStyle(Plain(hover: .white)).padding(.trailing, 20) }
-                cta(picks.count == 5 ? "Next" : "\(5 - picks.count) more", picks.count != 5) { Task { let g = picks; nav.regenre = false; await engine.post("genres", ["genres": g]) } } }.padding(.horizontal, 52).frame(height: 84).overlay(alignment: .top) { Rectangle().fill(Color(hex: "#3d2933")).frame(height: 1) }
+                Title("Pick five", 84); Text("Claude asks you a few questions, then plans an album for each.").font(.ui(17)).padding(.bottom, 24)
+                Flow(dx: 6, dy: 6) { ForEach(lib.genres) { g in let on = picks.contains(g.name)
+                    Button { if on { picks.removeAll { $0 == g.name } } else if picks.count < 5 { picks.append(g.name) } else { engine.say("That's five. Take one away first") } } label: { Text(named(g.name)).font(.ui(27, .show)).padding(.horizontal, 12).padding(.vertical, 5).background(on ? Self.cream : .clear).foregroundStyle(on ? Self.red : Self.cream) }.buttonStyle(Plain(hover: nil)).onHover { if $0 { over = g.name } }.help(g.about).accessibilityAddTraits(on ? .isSelected : []) } }.padding(.leading, -12)
+            }.padding(.horizontal, 52).padding(.top, 48).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading) }
+            HStack { Text(lib.genres.first { $0.name == over }?.about ?? (picks.isEmpty ? "Point at a genre to see what it means here." : picks.map(named).joined(separator: ", "))).font(.ui(16, .medium)); Spacer(); if nav.regenre { quiet("Cancel") { nav.regenre = false }.padding(.trailing, 20) }
+                cta(picks.count == 5 ? "Next" : "\(5 - picks.count) more", picks.count != 5) { Task { let g = picks; nav.regenre = false; await engine.post("genres", ["genres": g]) } } }.padding(.horizontal, 52).frame(height: 84).overlay(alignment: .top) { Rectangle().opacity(0.35).frame(height: 1) }
         }.onAppear { if picks.isEmpty { picks = lib.settings.genres } }
     }
-    func cta(_ t: String, _ off: Bool, _ go: @escaping () -> Void) -> some View { Button(action: go) { Text(t).font(.ui(19, .medium)).padding(.horizontal, 26).padding(.vertical, 12).background(off ? AnyShapeStyle(Color(hex: "#46323d")) : AnyShapeStyle(LinearGradient(colors: [Color(hex: "#d3125f"), Color(hex: "#e0531a")], startPoint: .leading, endPoint: .trailing))).foregroundStyle(off ? Color(hex: "#c4aeb9") : .white) }.buttonStyle(Plain(hover: nil)).disabled(off) }
 }
 
 struct SettingsView: View {

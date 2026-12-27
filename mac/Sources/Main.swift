@@ -17,7 +17,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 struct MusiqueApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     var body: some Scene {
-        Window("Musique", id: "main") { RootView().wired() }.windowStyle(.hiddenTitleBar).defaultSize(width: 1200, height: 800).commands { Controls() }
+        Window("Musique", id: "main") { RootView().wired() }.windowStyle(.hiddenTitleBar).defaultSize(width: 1240, height: 820).commands { Controls() }
         Window("Mini Player", id: "mini") { MiniPlayer().wired() }.windowStyle(.hiddenTitleBar).windowLevel(.floating).windowResizability(.contentSize).defaultSize(width: 280, height: 280).defaultPosition(.bottomTrailing).windowBackgroundDragBehavior(.enabled).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
         Settings { SettingsView().wired() }
     }
@@ -25,15 +25,15 @@ struct MusiqueApp: App {
 struct Controls: Commands {
     @ObservedObject var player = Model.shared.player; @ObservedObject var nav = Model.shared.nav; @Environment(\.openWindow) var openWindow
     var body: some Commands {
-        CommandGroup(replacing: .newItem) { Button("New Playlist") { Model.shared.engine.send("playlist"); nav.page = .playlists; nav.list = nil }.keyboardShortcut("n") }
+        CommandGroup(replacing: .newItem) { Button("New Playlist") { Model.shared.engine.send("playlist"); nav.go(.playlists) }.keyboardShortcut("n"); Button("New Album…") { nav.go(.home); nav.making = .choose }.keyboardShortcut("n", modifiers: [.command, .shift]) }
         CommandMenu("Playback") {
             Button(player.playing ? "Pause" : "Play") { player.toggle() }.keyboardShortcut("p"); Button("Next") { player.skip() }.keyboardShortcut(.rightArrow); Button("Previous") { player.back() }.keyboardShortcut(.leftArrow); Divider()
             Button("Volume Up") { player.volume = min(1, player.volume + 0.08) }.keyboardShortcut(.upArrow); Button("Volume Down") { player.volume = max(0, player.volume - 0.08) }.keyboardShortcut(.downArrow); Toggle("Shuffle", isOn: $player.shuffle); Divider()
             Button("Love") { if let t = player.track { Model.shared.engine.rate(t, 1) } }.keyboardShortcut("l").disabled(player.track == nil); Button("Not for Me") { player.dislike() }.disabled(player.track == nil)
         }
         CommandGroup(before: .toolbar) {
-            ForEach(Array(Page.allCases.enumerated()), id: \.element) { i, p in Button(p.rawValue.capitalized) { nav.now = false; nav.page = p }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)"))) }; Divider()
-            Button("Now Playing") { nav.now.toggle() }.keyboardShortcut("0").disabled(player.track == nil); Button("Up Next") { nav.side = nav.side == .next ? nil : .next }.keyboardShortcut("u"); Button("Talk to Claude") { nav.side = nav.side == .talk ? nil : .talk }.keyboardShortcut("t"); Button("Mini Player") { openWindow(id: "mini") }.keyboardShortcut("m", modifiers: [.command, .shift]); Divider()
+            ForEach(Array(Page.allCases.enumerated()), id: \.element) { i, p in Button(p.rawValue.capitalized) { nav.go(p) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)"))) }; Divider()
+            Button("Watch the Score") { nav.now.toggle() }.keyboardShortcut("0").disabled(player.track == nil); Button("Up Next") { nav.side = nav.side == .next ? nil : .next }.keyboardShortcut("u"); Button("Talk to Claude") { nav.side = nav.side == .talk ? nil : .talk }.keyboardShortcut("t"); Button("Mini Player") { openWindow(id: "mini") }.keyboardShortcut("m", modifiers: [.command, .shift]); Divider()
         }
     }
 }

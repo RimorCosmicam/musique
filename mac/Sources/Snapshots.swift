@@ -21,15 +21,16 @@ import SwiftUI
             send(.leftMouseDown, xs[0]); xs.dropFirst().forEach { send(.leftMouseDragged, $0) }; held(); send(.leftMouseUp, xs.last!); rest()
         }
         func check(_ what: String, _ good: Bool) { print(good ? "ok  " : "FAIL", what, String(format: "(%.1f of %.0f s)", p.time, p.length)) }
-        p.seek(5); rest(1); let bar: CGFloat = 32
-        mouse([97], y: 42); check("the play button answers the mouse", p.playing); if p.playing { p.toggle() }; p.seek(5); rest(0.4)
-        mouse([545], y: bar); check("clicking the bar jumps", abs(p.time / p.length - 0.5) < 0.12)
-        let mid = p.time; mouse([545, 600, 700, 750], y: bar) { check("the music waits while dragging the bar", abs(p.time - mid) < 0.05) }; check("dragging the bar seeks", abs(p.time / p.length - 0.85) < 0.12)
-        m.nav.now = true; p.seek(40); rest(1.2)
-        mouse([900, 850, 800, 700], y: 500); check("pulling the notes left goes forward", p.time > 41 && p.time < 44)
-        p.seek(40); rest(0.6); mouse([600, 700, 800], y: 500); check("pulling them right goes back", p.time > 36 && p.time < 39)
-        p.seek(40); rest(0.6); mouse([900], y: 500); check("clicking a note goes to it", p.time > 42 && p.time < 46)
-        p.toggle(); rest(0.5); p.seek(40); rest(0.3); mouse([545, 600, 650], y: bar); check("seeking while playing keeps playing", p.playing && abs(p.time / p.length - 0.68) < 0.12)
+        // The timelines are found where they really are, so a change of layout can't fool the test.
+        func pad(_ right: Bool) -> NSRect { var all: [NSRect] = []; func walk(_ v: NSView) { if v is MouseTrack.Pad { all.append(v.convert(v.bounds, to: nil)) }; v.subviews.forEach(walk) }; walk(host); return (right ? all.max { $0.maxX < $1.maxX } : all.filter { $0.height > 40 }.min { $0.minX < $1.minX }) ?? .zero }
+        p.seek(5); rest(1); let strip = pad(false), bar = strip.midY; func x(_ f: CGFloat) -> CGFloat { strip.minX + strip.width * f }
+        mouse([x(0.5)], y: bar); check("clicking the timeline jumps", abs(p.time / p.length - 0.5) < 0.02)
+        let mid = p.time; mouse([x(0.5), x(0.6), x(0.7), x(0.85)], y: bar) { check("the music waits while dragging the timeline", abs(p.time - mid) < 0.05) }; check("dragging the timeline seeks", abs(p.time / p.length - 0.85) < 0.02)
+        m.nav.now = true; p.seek(40); rest(1.2); let roll = pad(true), y = roll.midY, l = roll.minX + roll.width * 0.5
+        mouse([l + 200, l + 150, l + 100, l], y: y); check("pulling the notes left goes forward", p.time > 41 && p.time < 44)
+        p.seek(40); rest(0.6); mouse([l, l + 100, l + 200], y: y); check("pulling them right goes back", p.time > 36 && p.time < 39)
+        p.seek(40); rest(0.6); mouse([l + 60], y: y); check("clicking a note goes to it", p.time > 42 && p.time < 46)
+        p.toggle(); rest(0.5); p.seek(40); rest(0.3); mouse([x(0.4), x(0.6), x(0.68)], y: bar); check("seeking while playing keeps playing", p.playing && abs(p.time / p.length - 0.68) < 0.03)
         e.stop(); exit(0)
     }
     static func run(_ dir: String) {
@@ -42,15 +43,15 @@ import SwiftUI
             RunLoop.main.run(until: Date().addingTimeInterval(0.7)); host.layoutSubtreeIfNeeded()
             guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }; host.cacheDisplay(in: host.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png")); win.contentView = nil
         }
-        shot("play", 1200, 800, dark: true, RootView())
-        m.nav.page = .collection; m.nav.album = l.albums.last?.id; shot("album", 1200, 800, dark: true, RootView())
-        m.nav.songs = true; shot("songs", 1200, 800, dark: false, RootView())
+        m.player.restore(); shot("home", 1240, 820, dark: false, RootView()); shot("home-dark", 1240, 820, dark: true, RootView())
+        m.nav.page = .albums; m.nav.album = l.albums.last?.id; shot("album", 1200, 800, dark: true, RootView())
+        m.nav.page = .bands; shot("bands", 1200, 800, dark: false, RootView()); m.nav.page = .songs; shot("songs", 1200, 800, dark: false, RootView())
         m.player.cue(m.engine.ready.first?.id, at: 40); m.nav.side = .talk; m.nav.page = .playlists; shot("playlists", 1200, 800, dark: false, RootView())
         m.nav.list = m.engine.playlists.first?.id; m.nav.side = .next; shot("playlist", 1200, 800, dark: true, RootView())
         m.nav.now = true; shot("now", 1200, 800, dark: true, RootView()); m.nav.code = true; shot("code", 900, 640, dark: true, RootView())
         shot("mini", 280, 280, dark: true, MiniPlayer(over: true)); shot("settings", 520, 560, dark: false, SettingsView()); m.nav.regenre = true; shot("genres", 1200, 800, dark: true, RootView())
         // A made-up track being written, to see the live tile.
-        m.nav.regenre = false; m.nav.now = false; m.nav.side = nil; m.nav.page = .play; m.nav.code = false
+        m.nav.regenre = false; m.nav.now = false; m.nav.side = nil; m.nav.page = .home; m.nav.code = false
         if let t = l.tracks.first(where: { !$0.ready }) { m.engine.jobs.all = [Job(id: "x", kind: "track", genre: nil, brief: nil, stage: "writing", trackId: t.id, notes: 412, code: (0..<30).map { "bass: G2:1.5 D2:.5 | A2:1 | \($0)" }.joined(separator: "\n"))] }
         // Onboarding as someone new would meet it.
         var n = l; n.settings.onboarded = false; n.auth = Auth(installed: false, signedIn: false, account: nil, plan: nil, step: nil, problem: "", plans: true)
@@ -63,11 +64,11 @@ import SwiftUI
         new("on8-questions") { $0.auth.installed = true; $0.auth.signedIn = true; $0.pending = Pending(id: "a", kind: "genres", request: "", questions: qs) }
         var t = l; t.pending = Pending(id: "b", kind: "talk", request: "", questions: qs); t.chat = [ChatLine(who: "you", text: "Something for a night drive", did: nil, at: 1), ChatLine(who: "claude", text: "Love it. Three things first.", did: nil, at: 2)]
         m.engine.set(t); m.nav.side = .talk; shot("talk-questions", 1200, 800, dark: false, RootView()); m.nav.side = nil; m.engine.set(l)
-        m.nav.page = .play; m.nav.now = false; m.nav.band = l.albums.last?.artist; shot("band", 1200, 800, dark: true, RootView()); m.nav.band = l.albums.first?.artist; shot("band-light", 820, 700, dark: false, RootView())
+        m.nav.page = .home; m.nav.now = false; m.nav.band = l.albums.last?.artist; shot("band", 1200, 800, dark: true, RootView()); m.nav.band = l.albums.first?.artist; shot("band-light", 820, 700, dark: false, RootView())
         m.nav.making = .choose; shot("new-album", 1200, 800, dark: false, RootView()); m.nav.making = .asking(l.albums.last?.artist); shot("new-album-wait", 1200, 800, dark: true, RootView())
         var w = l; w.pending = Pending(id: "c", kind: "album", request: "", artist: l.albums.last?.artist, questions: qs); m.engine.set(w); shot("new-album-questions", 1200, 800, dark: true, RootView()); m.nav.making = nil; m.nav.band = nil; m.engine.set(l)
         var c = l; c.auth.account = "console"; c.spent = 1.84; m.engine.set(c); shot("settings-console", 520, 620, dark: false, SettingsView()); m.engine.set(l)
-        shot("writing", 820, 560, dark: false, RootView())
+        shot("writing", 860, 640, dark: false, RootView())
         exit(0)
     }
 }

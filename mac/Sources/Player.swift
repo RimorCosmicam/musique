@@ -23,16 +23,18 @@ import MediaPlayer
     let engine: Engine, scrub = Scrub()
     private var level: Float { Snapshots.testing ? 0 : Float(volume * volume) }
 
-    init(_ e: Engine) { engine = e; super.init(); e.onReady = { [weak self] in if self?.mix == true { self?.extend() } } }
+    init(_ e: Engine) { engine = e; super.init(); e.onReady = { [weak self] in guard let self else { return }; if mix { extend() }; if track == nil { ready() } } }
     var id: String? { queue.indices.contains(index) ? queue[index] : nil }
     var track: Track? { engine.track(id) }
     var time: Double { audio?.currentTime ?? 0 }
     var length: Double { audio?.duration ?? track?.duration ?? 1 }
     var next: [String] { Array(queue.dropFirst(index + 1)) }
 
+    /// Puts something new on the deck, ready to play.
+    private func ready() { let q = (engine.fresh.isEmpty ? favourites : engine.fresh).map(\.id); guard !q.isEmpty else { return }; queue = q; index = 0; mix = true; load(play: false) }
     func restore() {
         let d = UserDefaults.standard; let at = d.double(forKey: "at"), i = d.integer(forKey: "index"), all = d.stringArray(forKey: "queue") ?? []
-        guard all.indices.contains(i), engine.track(all[i])?.ready == true else { return }
+        guard all.indices.contains(i), engine.track(all[i])?.ready == true else { return ready() }
         let now = all[i]; queue = all.filter { engine.track($0)?.ready == true }; index = queue.firstIndex(of: now) ?? 0; mix = d.bool(forKey: "mix"); load(play: false); audio?.currentTime = at; info()
     }
     private func save() { guard !Snapshots.testing else { return }; let d = UserDefaults.standard; let cut = max(0, index - 100); d.set(Array(queue.dropFirst(cut)), forKey: "queue"); d.set(index - cut, forKey: "index"); d.set(time, forKey: "at"); d.set(mix, forKey: "mix") }

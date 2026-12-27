@@ -3,11 +3,11 @@ import SwiftUI
 extension Color {
     init(hex: String) { let v = Int(hex.dropFirst(), radix: 16) ?? 0; self.init(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255) }
     static func pair(_ l: String, _ d: String) -> Color { Color(nsColor: NSColor(name: nil) { NSColor(Color(hex: $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? d : l)) }) }
-    static let paper = pair("#f5f4f6", "#151216"), ink = pair("#1b171c", "#f4eff5"), soft = pair("#6d6570", "#a89fac"), faint = pair("#b5adb9", "#5c5461"), rule = pair("#dedae1", "#2e2832"), lift = pair("#ffffff", "#211c24"), hot = pair("#d3125f", "#ff3d86")
+    /// Black, white and one red. Every other colour in the app comes from a sleeve.
+    static let paper = pair("#ffffff", "#131313"), ink = pair("#141414", "#f3f3f3"), soft = pair("#646464", "#a8a8a8"), faint = pair("#8c8c8c", "#757575"), rule = pair("#e0e0e0", "#303030"), lift = pair("#f2f2f2", "#1f1f1f"), hot = pair("#d1301a", "#ff6b4f")
 }
-extension ShapeStyle where Self == LinearGradient { static var heat: LinearGradient { LinearGradient(colors: [Color(hex: "#d3125f"), Color(hex: "#f0641e")], startPoint: .topLeading, endPoint: .bottomTrailing) } }
 extension Font {
-    enum Cut: String { case thin = "Seravek-ExtraLight", light = "Seravek-Light", plain = "Seravek", medium = "Seravek-Medium", bold = "Seravek-Bold" }
+    enum Cut: String { case show = "Futura-CondensedExtraBold", plain = "AvenirNext-Medium", medium = "AvenirNext-DemiBold", bold = "AvenirNext-Bold" }
     static func ui(_ size: CGFloat, _ cut: Cut = .plain) -> Font { .custom(cut.rawValue, fixedSize: size) }
 }
 /// Colours taken from a sleeve, with text always kept readable on it.
@@ -51,28 +51,19 @@ struct Plain: ButtonStyle {
         var body: some View { Group { if over, let hover { label.foregroundStyle(hover) } else { label } }.contentShape(Rectangle()).opacity(pressed ? 0.6 : 1).onHover { over = $0 } }
     }
 }
-struct Link2: View { let t: String, go: () -> Void; init(_ t: String, _ go: @escaping () -> Void) { self.t = t; self.go = go }; var body: some View { Button(t, action: go).buttonStyle(Plain(hover: .ink)).font(.ui(15, .medium)).foregroundStyle(Color.hot) } }
+/// The one kind of solid button: flat, square, in the text colour.
+struct Solid: ButtonStyle {
+    var fill = Color.ink, text = Color.paper, size: CGFloat = 14; @Environment(\.isEnabled) private var on
+    func makeBody(configuration c: Configuration) -> some View { c.label.font(.ui(size, .bold)).lineLimit(1).fixedSize().padding(.horizontal, size * 1.15).padding(.vertical, size * 0.55).foregroundStyle(on ? AnyShapeStyle(text) : AnyShapeStyle(.foreground.opacity(0.75))).background { if on { fill } else { Rectangle().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).opacity(0.4) } }.opacity(c.isPressed ? 0.7 : 1).contentShape(Rectangle()) }
+}
+/// Genres are stored in lower case; this is how they're written out.
+func named(_ g: String) -> String { ["uk garage": "UK garage", "idm": "IDM", "southeast asian": "Southeast Asian"][g] ?? g.prefix(1).uppercased() + g.dropFirst() }
+struct Title: View { let t: String; var size: CGFloat = 26; init(_ t: String, _ size: CGFloat = 26) { self.t = t; self.size = size }; var body: some View { Text(t).font(.ui(size, .show)).lineSpacing(-size * 0.17).accessibilityAddTraits(.isHeader) } }
+struct Link2: View { let t: String, go: () -> Void; init(_ t: String, _ go: @escaping () -> Void) { self.t = t; self.go = go }; var body: some View { Button(t, action: go).buttonStyle(Plain(hover: .ink)).font(.ui(14, .bold)).foregroundStyle(Color.hot) } }
 
 /// SwiftUI probes layouts with infinite and zero widths while measuring.
 private func finite(_ w: CGFloat?, _ fallback: CGFloat) -> CGFloat { guard let w, w.isFinite else { return fallback }; return max(1, w) }
 
-/// The play page's wall: square cells, some two wide or two tall, packed without holes.
-struct Span: LayoutValueKey { static let defaultValue = CGSize(width: 1, height: 1) }
-struct Wall: Layout {
-    var gap: CGFloat = 5, least: CGFloat = 150
-    private func plan(_ w: CGFloat, _ subs: Subviews) -> (CGFloat, [CGRect], Int) {
-        let cols = max(2, Int((w + gap) / (least + gap))), cell = max(1, (w - gap * CGFloat(cols - 1)) / CGFloat(cols)); var used = Set<Int>(), out: [CGRect] = [], rows = 0
-        for s in subs {
-            let sw = min(cols, Int(s[Span.self].width)), sh = Int(s[Span.self].height); var r = 0, c = 0
-            while c + sw > cols || (0..<sh).contains(where: { y in (0..<sw).contains { used.contains((r + y) * cols + c + $0) } }) { c += 1; if c + sw > cols { c = 0; r += 1 } }
-            for y in 0..<sh { for x in 0..<sw { used.insert((r + y) * cols + c + x) } }; rows = max(rows, r + sh)
-            out.append(CGRect(x: CGFloat(c) * (cell + gap), y: CGFloat(r) * (cell + gap), width: CGFloat(sw) * (cell + gap) - gap, height: CGFloat(sh) * (cell + gap) - gap))
-        }
-        return (cell, out, rows)
-    }
-    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { let w = finite(p.width, 900), (cell, _, rows) = plan(w, subviews); return CGSize(width: w, height: max(0, CGFloat(rows) * (cell + gap) - gap)) }
-    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { for (s, r) in zip(subviews, plan(b.width, subviews).1) { s.place(at: CGPoint(x: b.minX + r.minX, y: b.minY + r.minY), proposal: ProposedViewSize(r.size)) } }
-}
 /// Wrapping words, for genres and chips.
 struct Flow: Layout {
     var dx: CGFloat = 26, dy: CGFloat = 4

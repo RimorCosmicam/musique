@@ -38,4 +38,5 @@ cat > "$C/Info.plist" <<P
 P
 for f in "$C/Frameworks"/* "$C/MacOS/node"; do [ -f "$f" ] && codesign --force --sign - "$f" 2>/dev/null; done; codesign --force --sign - "$NEW" 2>/dev/null; codesign --verify --deep --strict "$NEW"
 if $RELEASE; then mkdir -p dist; rm -f dist/Musique.zip dist/sounds.zip; ditto -c -k --norsrc --noextattr --keepParent data/sounds dist/sounds.zip; ditto -c -k --norsrc --noextattr --keepParent "$NEW" dist/Musique.zip; echo "Built dist/Musique.zip ($(du -h dist/Musique.zip | cut -f1 | tr -d ' ')), needs macOS $MIN on $(uname -m)"
+elif pgrep -qf "$ROOT/Musique.app/Contents/MacOS/Musique"; then echo "Musique is open, so it wasn't replaced. The new one is at mac/build/Musique.app; quit Musique and run this again"; exit 2
 else rm -rf "$B/old.app"; [ -d Musique.app ] && mv Musique.app "$B/old.app"; mv "$NEW" Musique.app; rm -rf "$B/old.app"; echo "Built Musique.app ($(du -sh Musique.app | cut -f1 | tr -d ' ')), needs macOS $MIN on $(uname -m)"; fi

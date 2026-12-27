@@ -6,7 +6,7 @@ enum Making: Equatable { case choose, asking(String?) }
 struct Band: Identifiable {
     let name: String, albums: [Album]; var id: String { name }
     var about: String? { albums.first { $0.band?.isEmpty == false }?.band }
-    var genres: String { var seen = Set<String>(); return albums.map(\.genre).filter { seen.insert($0).inserted }.joined(separator: ", ") }
+    var genres: String { var seen = Set<String>(); return albums.map { named($0.genre) }.filter { seen.insert($0).inserted }.joined(separator: ", ") }
 }
 extension Engine {
     /// Newest first, and each band's albums newest first.
@@ -22,37 +22,54 @@ extension Nav {
     }
 }
 
+/// Every band in the library, as a bill poster.
+struct BandsView: View {
+    @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav
+    var body: some View {
+        let q = nav.search.lowercased(), all = engine.bands.filter { q.isEmpty || ($0.name + " " + $0.genres).lowercased().contains(q) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if all.isEmpty { Text(q.isEmpty ? "Bands turn up here with their first album." : "No bands match that.").font(.ui(17, .medium)).foregroundStyle(Color.soft) }
+                ForEach(all) { BandLine(band: $0) }
+            }.padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 36)
+        }
+    }
+}
+struct BandLine: View {
+    @EnvironmentObject var nav: Nav; let band: Band; @State private var over = false
+    var body: some View {
+        Button { nav.show(band: band.name) } label: {
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 1) { Text(band.name).font(.ui(38, .show)).lineLimit(1).minimumScaleFactor(0.5); Text(band.genres + (band.albums.count > 1 ? ", \(band.albums.count) albums" : "")).font(.ui(14)).foregroundStyle(over ? Color.paper : Color.soft) }
+                Spacer(minLength: 0); HStack(spacing: 4) { ForEach(band.albums.prefix(3)) { Cover(id: $0.id).frame(width: 76) } }
+            }.padding(10).background(over ? Color.ink : .clear).foregroundStyle(over ? Color.paper : Color.ink)
+        }.buttonStyle(Plain(hover: nil)).onHover { over = $0 }.overlay(alignment: .bottom) { Rectangle().fill(Color.rule).frame(height: 1) }
+    }
+}
 /// One band: who they are, everything they've made, and a way to ask for more.
 struct BandPage: View {
     @EnvironmentObject var engine: Engine; @EnvironmentObject var player: Player; @EnvironmentObject var nav: Nav; @EnvironmentObject var jobs: Jobs; let band: Band
     var body: some View {
-        let t = Tint(band.albums[0]), all = band.albums.flatMap { engine.songs($0.id) }.map(\.id), next = jobs.all.filter { $0.artist == band.name }
+        let all = band.albums.flatMap { engine.songs($0.id) }.map(\.id), next = jobs.all.filter { $0.artist == band.name }
         GeometryReader { g in
-            let size = min(120, max(44, (g.size.width - 72) / CGFloat(max(6, band.name.count)) * 2.05))
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 38) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(band.name.lowercased()).font(.ui(size, .thin)).tracking(-size * 0.045).lineLimit(1).minimumScaleFactor(0.5).padding(.leading, -size * 0.04).accessibilityAddTraits(.isHeader)
-                        Text(band.about ?? band.albums[0].about).font(.ui(17)).frame(maxWidth: 620, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-                        HStack(spacing: 22) {
-                            Button { nav.newAlbum(by: band.name, engine) } label: { Text("New Album").padding(.horizontal, 18).padding(.vertical, 9).background(t.ink).foregroundStyle(t.bg) }
-                            Button("Play Everything") { player.play(all) }
-                            Text("\(band.genres), \(band.albums.count) \(band.albums.count == 1 ? "album" : "albums")").font(.ui(15)).opacity(0.8)
-                        }.buttonStyle(Plain(hover: nil)).font(.ui(16, .bold)).padding(.top, 22)
-                    }.padding(.horizontal, 36).padding(.top, 30).padding(.bottom, 32).frame(maxWidth: .infinity, alignment: .leading).background(t.bg).foregroundStyle(t.ink)
-                    VStack(alignment: .leading, spacing: 40) {
-                        ForEach(next) { WorkTile(job: $0).frame(height: 130) }
-                        ForEach(band.albums) { a in let songs = engine.songs(a.id)
-                            HStack(alignment: .top, spacing: 30) {
-                                Button { nav.show(album: a.id) } label: { Cover(id: a.id).frame(width: min(230, g.size.width * 0.28)) }.buttonStyle(Plain(hover: nil)).accessibilityLabel(a.title)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(a.title).font(.ui(30, .light)).tracking(-0.8); Text(a.about).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true).padding(.top, 2).padding(.bottom, 12)
-                                    ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in SongRow(track: s, number: i + 1, from: songs.map(\.id)) }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                            }
+                        Text(band.name).font(.ui(min(84, max(44, g.size.width * 0.105)), .show)).lineLimit(2).minimumScaleFactor(0.5).fixedSize(horizontal: false, vertical: true).lineSpacing(-g.size.width * 0.018).accessibilityAddTraits(.isHeader)
+                        if let a = band.about { Text(a).font(.ui(16)).frame(maxWidth: 600, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(.top, 6) } else { Text(band.genres).font(.ui(16)).foregroundStyle(Color.soft).padding(.top, 2) }
+                        HStack(spacing: 18) { Button("New Album by This Band") { nav.newAlbum(by: band.name, engine) }.buttonStyle(Solid(size: 15)); Link2("Play Everything") { player.play(all) } }.padding(.top, 18)
+                    }
+                    ForEach(next) { WorkTile(job: $0).frame(height: 132) }
+                    ForEach(band.albums) { a in let songs = engine.songs(a.id)
+                        HStack(alignment: .top, spacing: 24) {
+                            Button { nav.show(album: a.id) } label: { Cover(id: a.id).frame(width: min(220, g.size.width * 0.27)) }.buttonStyle(Plain(hover: nil)).accessibilityLabel(a.title)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Title(a.title, 28); Text(a.about).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true).padding(.top, 3).padding(.bottom, 12)
+                                ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in SongRow(track: s, number: i + 1, from: songs.map(\.id)) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }.padding(36)
-                }
+                    }
+                }.padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 36).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -64,42 +81,31 @@ struct NewAlbumPage: View {
     var body: some View {
         if let p = engine.lib?.pending, p.kind == "album" { asked(p) } else if case .asking(let n) = making { wait(n) } else { choose }
     }
-    func title(_ s: String, _ sub: String) -> some View { VStack(alignment: .leading, spacing: 0) { Text(s).font(.ui(62, .thin)).tracking(-2.2).accessibilityAddTraits(.isHeader); Text(sub).font(.ui(18, .light)).foregroundStyle(Color.soft) }.padding(.bottom, 24) }
+    func title(_ s: String, _ sub: String) -> some View { VStack(alignment: .leading, spacing: 0) { Title(s, 46); Text(sub).font(.ui(16)).foregroundStyle(Color.soft) }.padding(.bottom, 24) }
     var choose: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                title("who's playing?", "Ask a band you know for another record, or have Claude invent one.")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 18, alignment: .topLeading)], alignment: .leading, spacing: 22) {
-                    Button { nav.newAlbum(by: nil, engine) } label: { cell("Someone new", "Claude asks who they are") { Rectangle().fill(.heat).aspectRatio(1, contentMode: .fit).overlay(alignment: .topLeading) { Text("a new\nband").font(.ui(40, .thin)).tracking(-1.4).lineSpacing(-6).foregroundStyle(.white).padding(16) } } }
+                title("Who's playing?", "Ask a band you know for another record, or have Claude invent one.")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .topLeading)], alignment: .leading, spacing: 22) {
+                    Button { nav.newAlbum(by: nil, engine) } label: { cell("Someone new", "Claude asks who they are") { Rectangle().fill(Color.ink).aspectRatio(1, contentMode: .fit).overlay(alignment: .bottomLeading) { Text("A new\nband").font(.ui(36, .show)).lineSpacing(-4).foregroundStyle(Color.paper).padding(14) } } }
                     ForEach(engine.bands) { b in Button { nav.newAlbum(by: b.name, engine) } label: { cell(b.name, "\(b.genres), \(b.albums.count) \(b.albums.count == 1 ? "album" : "albums")") { Cover(id: b.albums[0].id) } } }
                 }.buttonStyle(Plain(hover: nil))
                 Link2("Never Mind") { nav.making = nil }.padding(.top, 26)
-            }.padding(.horizontal, 36).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.horizontal, 28).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
-    func cell(_ n: String, _ sub: String, @ViewBuilder _ art: () -> some View) -> some View { VStack(alignment: .leading, spacing: 1) { art().padding(.bottom, 6); Text(n).font(.ui(15, .medium)).lineLimit(1); Text(sub).font(.ui(13)).foregroundStyle(Color.soft).lineLimit(1) }.contentShape(Rectangle()) }
+    func cell(_ n: String, _ sub: String, @ViewBuilder _ art: () -> some View) -> some View { VStack(alignment: .leading, spacing: 1) { art().padding(.bottom, 6); Text(n).font(.ui(14, .bold)).lineLimit(1); Text(sub).font(.ui(13)).foregroundStyle(Color.soft).lineLimit(1) }.contentShape(Rectangle()) }
     func wait(_ n: String?) -> some View {
-        VStack(alignment: .leading, spacing: 0) { title("one moment", n.map { "Claude is going back over what \($0) have made." } ?? "Claude is thinking of what to ask about them."); ProgressView().controlSize(.small) }.padding(.horizontal, 36).padding(.vertical, 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        VStack(alignment: .leading, spacing: 0) { title("One moment", n.map { "Claude is going back over what \($0) have made." } ?? "Claude is thinking of what to ask about them."); ProgressView().controlSize(.small) }.padding(.horizontal, 28).padding(.vertical, 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     func asked(_ p: Pending) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            title(p.artist == nil ? "a new band" : "a new album", p.artist.map { "By \($0). Answer these and Claude plans it." } ?? "Answer these and Claude invents them, then plans their first record.")
+            title(p.artist == nil ? "A new band" : "A new album", p.artist.map { "By \($0). Answer these and Claude plans it." } ?? "Answer these and Claude invents them, then plans their first record.")
             Questions(pending: p, action: "Start Writing", big: true) { a in
-                nav.making = nil; nav.band = p.artist; if p.artist == nil { nav.page = .play }
+                nav.making = nil; nav.band = p.artist; if p.artist == nil { nav.page = .home }
                 Task { await engine.post("answer", ["answers": a]); engine.say(engine.stopped == nil ? "Claude is planning it now" : "Saved. Claude plans it as soon as it can write again") }
             }.id(p.id)
             Link2("Never Mind") { nav.making = nil; engine.send("unask") }.padding(.top, 14)
-        }.padding(.horizontal, 36).padding(.top, 14).padding(.bottom, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-/// New Album on the wall. If questions are already waiting, it leads back to them.
-struct NewAlbumTile: View {
-    @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav; @State private var over = false
-    var body: some View {
-        let p = engine.lib?.pending.flatMap { $0.kind == "album" ? $0 : nil }
-        Button { withAnimation(.snappy) { nav.making = .choose } } label: {
-            VStack(alignment: .leading) { Text("new\nalbum").font(.ui(32, .thin)).tracking(-1.1).lineSpacing(-5); Spacer(minLength: 0); Text(p.map { "\($0.questions.count) questions waiting" } ?? "").font(.ui(13)) }
-                .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.ink).foregroundStyle(Color.paper).overlay { Rectangle().strokeBorder(Color.hot, lineWidth: over ? 4 : 0) }
-        }.buttonStyle(Plain(hover: nil)).onHover { over = $0 }.accessibilityLabel("New album")
+        }.padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

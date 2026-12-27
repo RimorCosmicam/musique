@@ -2,9 +2,13 @@ import SwiftUI
 
 /// Takes the mouse for a timeline. Drags move the shared scrub point, so the bar, the notes and the clock all follow the hand.
 struct MouseTrack: NSViewRepresentable {
-    let player: Player; var cursor = NSCursor.pointingHand
+    var player: Player?; var cursor = NSCursor.pointingHand
     /// Where the press began, where the mouse is now, the width, and the time when it was pressed.
-    let time: (_ from: CGFloat, _ x: CGFloat, _ width: CGFloat, _ start: Double) -> Double
+    var time: (_ from: CGFloat, _ x: CGFloat, _ width: CGFloat, _ start: Double) -> Double = { _, _, _, _ in 0 }
+    /// For anything that isn't a timeline: how far along the mouse is, from 0 to 1.
+    var moved: ((CGFloat) -> Void)?
+    init(player: Player, cursor: NSCursor = .pointingHand, _ time: @escaping (CGFloat, CGFloat, CGFloat, Double) -> Double) { self.player = player; self.cursor = cursor; self.time = time }
+    init(moved: @escaping (CGFloat) -> Void) { self.moved = moved }
     func makeNSView(context: Context) -> Pad { Pad() }
     func updateNSView(_ v: Pad, context: Context) { v.track = self }
     final class Pad: NSView {
@@ -12,87 +16,110 @@ struct MouseTrack: NSViewRepresentable {
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() { if let c = track?.cursor { addCursorRect(bounds, cursor: c) } }
-        private func move(_ e: NSEvent) { guard let t = track, let from else { return }; t.player.scrub.move(t.player, to: t.time(from, convert(e.locationInWindow, from: nil).x, max(1, bounds.width), start)) }
-        override func mouseDown(with e: NSEvent) { guard let t = track else { return }; from = convert(e.locationInWindow, from: nil).x; start = t.player.time; t.player.scrub.cancel(); if t.cursor == .openHand { NSCursor.closedHand.push() } else { move(e) } }
+        private func move(_ e: NSEvent) { guard let t = track, let from else { return }; let x = convert(e.locationInWindow, from: nil).x, w = max(1, bounds.width); if let p = t.player { p.scrub.move(p, to: t.time(from, x, w, start)) } else { t.moved?(x / w) } }
+        override func mouseDown(with e: NSEvent) { guard let t = track else { return }; from = convert(e.locationInWindow, from: nil).x; start = t.player?.time ?? 0; t.player?.scrub.cancel(); if t.cursor == .openHand { NSCursor.closedHand.push() } else { move(e) } }
         override func mouseDragged(with e: NSEvent) { move(e) }
-        override func mouseUp(with e: NSEvent) { guard from != nil, let t = track else { return }; move(e); done(); t.player.scrub.end(t.player) }
+        override func mouseUp(with e: NSEvent) { guard from != nil, let t = track else { return }; move(e); done(); if let p = t.player { p.scrub.end(p) } }
         private func done() { if from != nil, track?.cursor == .openHand { NSCursor.pop() }; from = nil }
-        override func viewWillMove(toWindow w: NSWindow?) { if w == nil, from != nil { done(); track?.player.scrub.cancel() } }
+        override func viewWillMove(toWindow w: NSWindow?) { if w == nil, from != nil { done(); track?.player?.scrub.cancel() } }
     }
 }
-struct Scrubber: View {
-    @EnvironmentObject var player: Player
-    var body: some View { ScrubBar(scrub: player.scrub) }
+/// The record that's playing, always in view: the sleeve edge to edge, the whole song as its timeline, and the controls.
+struct Stage: View {
+    @EnvironmentObject var engine: Engine; @EnvironmentObject var player: Player; @EnvironmentObject var nav: Nav; @EnvironmentObject var jobs: Jobs; @Environment(\.openWindow) var openWindow
+    var body: some View {
+        if let track = player.track, let album = engine.album(of: track) { deck(track, album, Tint(album)) } else { warming }
+    }
+    func deck(_ track: Track, _ album: Album, _ t: Tint) -> some View {
+        GeometryReader { g in let side = max(120, min(g.size.width, g.size.height - 346))
+            VStack(alignment: .leading, spacing: 0) {
+                Button { withAnimation(.snappy) { nav.now.toggle() } } label: { Cover(id: album.id).frame(width: side) }.buttonStyle(Plain(hover: nil)).padding(.top, 34).help(nav.now ? "Back to your library" : "Watch the score").accessibilityLabel(nav.now ? "Back to your library" : "Watch the score")
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(track.title).font(.ui(31, .show)).lineSpacing(-5).lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true).help(track.about ?? "")
+                    Button { nav.show(band: album.artist) } label: { Text(album.artist).font(.ui(15, .medium)).lineLimit(1) }.buttonStyle(Plain(hover: nil)).help("More by \(album.artist)").padding(.top, 3)
+                    Strip(scrub: player.scrub, tint: t).frame(minHeight: 60, maxHeight: 130).padding(.top, 12)
+                    HStack(spacing: 0) {
+                        Button { engine.rate(track, 1) } label: { Image(systemName: track.rating == 1 ? "heart.fill" : "heart") }.accessibilityLabel(track.rating == 1 ? "Loved" : "Love").help("Love"); Spacer(minLength: 4)
+                        Keys(face: t.ink, mark: t.bg); Spacer(minLength: 4)
+                        Button { player.dislike() } label: { Image(systemName: track.rating == -1 ? "heart.slash.fill" : "heart.slash") }.accessibilityLabel("Not for me").help("Not for me")
+                    }.font(.system(size: 18, weight: .semibold)).buttonStyle(Plain(hover: nil)).padding(.top, 10)
+                    HStack(spacing: 16) {
+                        Button { player.shuffle.toggle() } label: { Image(systemName: "shuffle").opacity(player.shuffle ? 1 : 0.5) }.accessibilityLabel("Shuffle").accessibilityAddTraits(player.shuffle ? .isSelected : []).help(player.shuffle ? "Shuffle is on" : "Shuffle is off")
+                        Button { openWindow(id: "mini") } label: { Image(systemName: "pip.enter") }.accessibilityLabel("Mini player").help("Mini player")
+                        Spacer(); Image(systemName: "speaker.fill").font(.system(size: 10)); Level(value: $player.volume).frame(width: 96, height: 18)
+                    }.font(.system(size: 14, weight: .semibold)).buttonStyle(Plain(hover: nil)).padding(.top, 14)
+                }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 20)
+            }.frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+        }.background(t.bg).foregroundStyle(t.ink).contentShape(Rectangle()).contextMenu { TrackMenu(track: track) }
+    }
+    /// Before the first track is finished, the stage shows it being written.
+    var warming: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Title("Claude is writing your first track", 34).fixedSize(horizontal: false, vertical: true); Text("It takes a couple of minutes. It will be here, ready to play.").font(.ui(15))
+            if let j = jobs.all.first(where: { !$0.code.isEmpty }) { Color.clear.overlay(alignment: .bottomLeading) { Text(j.code).font(.system(size: 11, design: .monospaced)).lineSpacing(4).fixedSize() }.clipped() } else { Spacer() }
+        }.padding(.horizontal, 22).padding(.top, 60).padding(.bottom, 22).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color(hex: "#d1301a")).foregroundStyle(.white)
+    }
 }
-struct ScrubBar: View {
-    @EnvironmentObject var player: Player; @ObservedObject var scrub: Scrub; @State private var over = false
+/// The timeline: every note of the song at once. What has sounded is solid, what's to come is pale. Click or drag to go anywhere.
+struct Strip: View {
+    @EnvironmentObject var player: Player; @ObservedObject var scrub: Scrub; let tint: Tint; @State private var over = false
     var body: some View {
         TimelineView(.periodic(from: .now, by: player.playing ? 0.25 : 3600)) { _ in
-            let len = max(1, player.length), t = scrub.at ?? player.time, live = over || scrub.at != nil
-            VStack(spacing: 0) {
-                HStack(spacing: 6) { Label2(); Spacer(minLength: 8); Text("\(clock(t)) / \(clock(len))").monospacedDigit().foregroundStyle(Color.soft).fixedSize() }
-                GeometryReader { g in
-                    ZStack(alignment: .leading) { Rectangle().fill(Color.rule); Rectangle().fill(.heat).frame(width: g.size.width * min(1, t / len)); ForEach(Array((player.timeline?.sections ?? []).dropFirst().enumerated()), id: \.offset) { _, s in Rectangle().fill(Color.paper).frame(width: 2).offset(x: g.size.width * s.t / len) } }
-                        .frame(height: live ? 9 : 5)
-                        .overlay(alignment: .leading) { if live { Rectangle().fill(Color.ink).frame(width: 4, height: 19).offset(x: g.size.width * min(1, t / len) - 2) } }
-                        .frame(maxHeight: .infinity).overlay { MouseTrack(player: player) { _, x, w, _ in x / w * len } }.onHover { over = $0 }
-                }.frame(height: 24).animation(.snappy(duration: 0.12), value: live)
-            }
-            .accessibilityElement(children: .ignore).accessibilityLabel("Position").accessibilityValue("\(clock(t)) of \(clock(len))").accessibilityAdjustableAction { player.seek(player.time + ($0 == .increment ? 10 : -10)) }
+            let len = max(1, player.length), t = scrub.at ?? player.time
+            VStack(spacing: 5) {
+                Canvas { c, s in draw(&c, s, t, len) }.overlay { MouseTrack(player: player) { _, x, w, _ in x / w * len } }.onHover { over = $0 }
+                HStack { Text(clock(t)); Spacer(); Text(clock(len)) }.font(.ui(12, .medium)).monospacedDigit()
+            }.accessibilityElement(children: .ignore).accessibilityLabel("Position").accessibilityValue("\(clock(t)) of \(clock(len))").accessibilityAdjustableAction { player.seek(player.time + ($0 == .increment ? 10 : -10)) }
         }
     }
+    func draw(_ c: inout GraphicsContext, _ size: CGSize, _ t: Double, _ len: Double) {
+        let k = size.width / len, all = player.timeline?.tracks ?? [], mel = all.filter { !$0.drum }, drums = all.filter(\.drum), pitches = mel.lazy.flatMap(\.notes).compactMap { $0[2] }, lo = pitches.min() ?? 40, hi = max(lo + 1, pitches.max() ?? 80)
+        let floor = size.height - (drums.isEmpty ? 2 : 14), unit = (floor - 8) / (hi - lo)
+        for (i, p) in mel.enumerated() {
+            var past = Path(), next = Path()
+            for n in p.notes { guard let s = n[0], let d = n[1], let v = n[2] else { continue }; let r = CGRect(x: s * k, y: 2 + (hi - v) * unit, width: max(1.5, d * k - 0.5), height: 3); if s <= t { past.addRect(r) } else { next.addRect(r) } }
+            let col = tint.marks[i % tint.marks.count]; c.fill(next, with: .color(col.opacity(0.38))); c.fill(past, with: .color(col))
+        }
+        var past = Path(), next = Path()
+        for p in drums { for n in p.notes { guard let s = n[0], let v = n[3] else { continue }; let h = 3 + v * 7, r = CGRect(x: s * k, y: size.height - h, width: 1, height: h); if s <= t { past.addRect(r) } else { next.addRect(r) } } }
+        c.fill(next, with: .color(tint.ink.opacity(0.3))); c.fill(past, with: .color(tint.ink.opacity(0.85)))
+        let live = over || scrub.at != nil, w: CGFloat = live ? 4 : 2; c.fill(Path(CGRect(x: min(size.width - w, max(0, t * k - w / 2)), y: 0, width: w, height: size.height)), with: .color(tint.ink))
+    }
 }
-struct Label2: View { @EnvironmentObject var player: Player; @EnvironmentObject var engine: Engine; var body: some View { if let t = player.track { Text(t.title).font(.ui(15, .medium)).lineLimit(1); Text(engine.album(of: t)?.artist ?? "").foregroundStyle(Color.soft).lineLimit(1) } } }
+/// Volume, drawn in whatever colour surrounds it.
+struct Level: View {
+    @Binding var value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) { Rectangle().opacity(0.3).frame(height: 4); Rectangle().frame(width: g.size.width * value, height: 4); Rectangle().frame(width: 4, height: 14).offset(x: (g.size.width - 4) * value) }.frame(maxHeight: .infinity)
+        }.overlay { MouseTrack(moved: { value = max(0, min(1, $0)) }) }.accessibilityElement().accessibilityLabel("Volume").accessibilityValue("\(Int(value * 100))%").accessibilityAdjustableAction { value = max(0, min(1, value + ($0 == .increment ? 0.1 : -0.1))) }
+    }
+}
 struct Keys: View {
-    @EnvironmentObject var player: Player; var ring: CGFloat = 52
+    @EnvironmentObject var player: Player; var ring: CGFloat = 56; var face = Color.ink, mark = Color.paper
     var body: some View {
-        HStack(spacing: 16) {
-            Button { player.back() } label: { Image(systemName: "backward.end.fill") }.accessibilityLabel("Previous")
-            Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: ring * 0.38)).offset(x: player.playing ? 0 : 2).frame(width: ring, height: ring).overlay { Circle().strokeBorder(lineWidth: 2.5) } }.accessibilityLabel(player.playing ? "Pause" : "Play")
-            Button { player.skip() } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("Next")
-        }.font(.system(size: 16)).buttonStyle(Plain())
+        HStack(spacing: ring * 0.36) {
+            Button { player.back() } label: { Image(systemName: "backward.end.fill") }.accessibilityLabel("Previous").help("Previous")
+            Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: ring * 0.4)).offset(x: player.playing ? 0 : ring * 0.03).frame(width: ring, height: ring).background(face, in: Circle()).foregroundStyle(mark) }.accessibilityLabel(player.playing ? "Pause" : "Play")
+            Button { player.skip() } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("Next").help("Next")
+        }.font(.system(size: ring * 0.34)).buttonStyle(Plain(hover: nil))
     }
 }
-struct TransportBar: View {
-    @EnvironmentObject var engine: Engine; @EnvironmentObject var player: Player; @EnvironmentObject var nav: Nav; @Environment(\.openWindow) var openWindow
-    var body: some View {
-        HStack(spacing: 28) {
-            Keys()
-            if let t = player.track {
-                HStack(spacing: 14) { Button { withAnimation(.snappy) { nav.now.toggle() } } label: { Cover(id: t.albumId).frame(width: 56) }.buttonStyle(Plain(hover: nil)).accessibilityLabel("Now playing").contextMenu { TrackMenu(track: t) }; Scrubber() }
-                HStack(spacing: 14) { Heart(track: t, size: 17); Button { player.dislike() } label: { Image(systemName: t.rating == -1 ? "heart.slash.fill" : "heart.slash") }.accessibilityLabel("Not for me").help("Not for me") }.font(.system(size: 17)).buttonStyle(Plain()).foregroundStyle(Color.soft)
-            } else { Text("Nothing playing").foregroundStyle(Color.soft); Spacer() }
-            HStack(spacing: 14) {
-                toggle("shuffle", player.shuffle, "Shuffle") { player.shuffle.toggle() }; toggle("list.bullet", nav.side == .next, "Up next") { nav.side = nav.side == .next ? nil : .next }; toggle("bubble.left.fill", nav.side == .talk, "Talk to Claude") { nav.side = nav.side == .talk ? nil : .talk }
-                Button { openWindow(id: "mini") } label: { Image(systemName: "pip.enter") }.buttonStyle(Plain()).foregroundStyle(Color.soft).accessibilityLabel("Mini player").help("Mini player")
-                Slider(value: $player.volume).controlSize(.mini).frame(width: 78).accessibilityLabel("Volume")
-            }.font(.system(size: 15))
-        }.padding(.horizontal, 36).frame(height: 84).background(Color.paper).overlay(alignment: .top) { Rectangle().fill(Color.rule).frame(height: 1) }
-    }
-    func toggle(_ icon: String, _ on: Bool, _ label: String, _ go: @escaping () -> Void) -> some View { Button(action: go) { Image(systemName: icon) }.buttonStyle(Plain()).foregroundStyle(on ? Color.hot : Color.soft).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : []).help(label) }
-}
-
-struct NowPlaying: View {
-    @EnvironmentObject var player: Player; @EnvironmentObject var nav: Nav; let track: Track, album: Album
+/// The stage opened out: the same record, with its score or its code running beside it.
+struct ScorePane: View {
+    @EnvironmentObject var nav: Nav; let track: Track, album: Album
     var body: some View {
         let t = Tint(album)
-        GeometryReader { g in
-            let side = min(g.size.height * 0.44, g.size.width * 0.32), big = min(200, max(64, g.size.width * 0.135))
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 44) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Cover(id: album.id).frame(width: side).shadow(color: .black.opacity(0.3), radius: 20, y: 10).padding(.bottom, 6)
-                        VStack(alignment: .leading, spacing: 1) { Text(album.title).font(.ui(14, .bold)); Button { nav.show(band: album.artist) } label: { Text(album.artist).underline() }.buttonStyle(Plain(hover: nil)) }; if let a = track.about { Text(a).lineLimit(4) }
-                        Text([track.key, track.bpm.map { "\(Int($0)) bpm" }, track.meter].compactMap { $0 }.joined(separator: ", ") + "\n" + (track.instruments + (track.drums == true ? ["drums"] : [])).joined(separator: ", ")).lineLimit(4)
-                        Button(nav.code ? "See the notes" : "See the code") { nav.code.toggle() }.buttonStyle(Plain(hover: nil)).font(.ui(14, .bold))
-                    }.font(.ui(14)).frame(width: side, alignment: .leading)
-                    Group { if nav.code { CodeView(id: track.id) } else { ScoreView(tint: t) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }.frame(maxHeight: .infinity, alignment: .top).padding(.top, 44)
-                Text(track.title.lowercased()).font(.ui(big, .thin)).tracking(-big * 0.05).fixedSize().frame(maxWidth: .infinity, alignment: .leading).frame(height: big * 0.98, alignment: .top).padding(.leading, -big * 0.04).accessibilityAddTraits(.isHeader)
-            }.padding(.horizontal, 36).frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped()
-        }.overlay(alignment: .topTrailing) { Button("Close") { withAnimation(.snappy) { nav.now = false } }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold)).keyboardShortcut(.cancelAction).padding(.top, 14).padding(.trailing, 36) }.background(t.bg).foregroundStyle(t.ink)
-        .contentShape(Rectangle()).contextMenu { TrackMenu(track: track) }
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 20) { tab("Notes", false); tab("Code", true); Spacer(); Button("Close") { withAnimation(.snappy) { nav.now = false } }.keyboardShortcut(.cancelAction) }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold))
+            Group { if nav.code { CodeView(id: track.id) } else { ScoreView(tint: t) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 3) {
+                if let a = track.about { Text(a).font(.ui(16, .medium)) }
+                Text([track.key, track.bpm.map { "\(Int($0)) bpm" }, track.meter].compactMap { $0 }.joined(separator: ", ") + ". " + (track.instruments + (track.drums == true ? ["drums"] : [])).joined(separator: ", "))
+            }.font(.ui(14)).frame(maxWidth: 640, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 32).padding(.top, 40).padding(.bottom, 24).background(t.bg).foregroundStyle(t.ink)
     }
+    func tab(_ n: String, _ code: Bool) -> some View { Button(n) { nav.code = code }.opacity(nav.code == code ? 1 : 0.55).accessibilityAddTraits(nav.code == code ? .isSelected : []) }
 }
 /// The visualiser is the score itself: every note Claude wrote, crossing a playhead as it sounds.
 struct ScoreView: View {
@@ -118,7 +145,7 @@ struct ScoreRoll: View {
         for (i, k) in drums.enumerated() { let y = size.height - dh + (CGFloat(i) + 0.5) * dh / CGFloat(drums.count)
             for n in k.notes { guard let s = n[0], let v = n[3] else { continue }; if s > to { break }; if s < from { continue }; let on = t >= s && t < s + 0.13, r = (1.5 + v * 3.2) * (on ? 1.8 : 1); c.fill(Path(ellipseIn: CGRect(x: head + (s - t) * px - r, y: y - r, width: r * 2, height: r * 2)), with: .color(tint.ink.opacity(on ? 1 : s > t ? 0.55 : 0.25))) } }
         c.fill(Path(CGRect(x: head - 0.5, y: 0, width: 1, height: size.height)), with: .color(tint.ink.opacity(0.55)))
-        for s in tl.sections where s.t > from - 1 && s.t < to { let x = head + (s.t - t) * px; c.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(tint.ink.opacity(0.25))); c.draw(Text(s.name).font(.ui(13)).foregroundColor(tint.ink), at: CGPoint(x: x + 6, y: 8), anchor: .leading) }
+        for s in tl.sections where s.t > from - 1 && s.t < to { let x = head + (s.t - t) * px; c.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(tint.ink.opacity(0.25))); c.draw(Text(s.name).font(.ui(13, .medium)).foregroundColor(tint.ink), at: CGPoint(x: x + 6, y: 8), anchor: .leading) }
     }
 }
 struct CodeView: View {
@@ -135,8 +162,8 @@ struct MiniPlayer: View {
     var body: some View {
         let a = player.track.flatMap { engine.album(of: $0) }, t = Tint(a)
         ZStack(alignment: .bottom) {
-            if let a { Cover(id: a.id) } else { Color(hex: "#261e29").overlay(Text("Nothing playing").font(.ui(15)).foregroundStyle(.white)) }
-            if over || a == nil { VStack(spacing: 10) { if let tr = player.track { VStack(spacing: 1) { Text(tr.title).font(.ui(15, .medium)); Text(a?.artist ?? "").font(.ui(13)) }.lineLimit(1) }; HStack(spacing: 20) { if let tr = player.track { Heart(track: tr, size: 16) }; Keys(ring: 42); if player.track != nil { Button { player.dislike() } label: { Image(systemName: "heart.slash").font(.system(size: 16)) }.buttonStyle(Plain(hover: nil)).accessibilityLabel("Not for me") } } }.padding(14).frame(maxWidth: .infinity).background(t.bg).foregroundStyle(t.ink).transition(.move(edge: .bottom)) }
+            if let a { Cover(id: a.id) } else { Color(hex: "#d1301a").overlay(Text("Nothing playing").font(.ui(15)).foregroundStyle(.white)) }
+            if over || a == nil { VStack(spacing: 10) { if let tr = player.track { VStack(spacing: 1) { Text(tr.title).font(.ui(15, .medium)); Text(a?.artist ?? "").font(.ui(13)) }.lineLimit(1) }; HStack(spacing: 20) { if let tr = player.track { Heart(track: tr, size: 16) }; Keys(ring: 44, face: t.ink, mark: t.bg); if player.track != nil { Button { player.dislike() } label: { Image(systemName: "heart.slash").font(.system(size: 16)) }.buttonStyle(Plain(hover: nil)).accessibilityLabel("Not for me") } } }.padding(14).frame(maxWidth: .infinity).background(t.bg).foregroundStyle(t.ink).transition(.move(edge: .bottom)) }
         }.aspectRatio(1, contentMode: .fit).frame(minWidth: 220, maxWidth: 460).clipped().onHover { h in withAnimation(.snappy(duration: 0.2)) { over = h } }.ignoresSafeArea()
     }
 }

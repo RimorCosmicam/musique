@@ -1,10 +1,9 @@
 import SwiftUI
 
-enum Page: String, CaseIterable { case play, collection, playlists }
+enum Page: String, CaseIterable { case home, albums, songs, bands, playlists }
 enum Side { case talk, next }
 @MainActor final class Nav: ObservableObject {
-    @Published var page = Page.play
-    @Published var songs = false
+    @Published var page = Page.home
     @Published var album: String?
     @Published var list: String?
     @Published var side: Side?
@@ -16,7 +15,8 @@ enum Side { case talk, next }
     @Published var regenre = false
     @Published var account = false
     @Published var draft = ""
-    func show(album id: String) { withAnimation(.snappy) { now = false; band = nil; making = nil; page = .collection; songs = false; album = id } }
+    func show(album id: String) { withAnimation(.snappy) { now = false; band = nil; making = nil; page = .albums; album = id } }
+    func go(_ p: Page) { now = false; page = p; list = nil; band = nil; making = nil }
     func rework() { side = .talk; draft = "Change this track: " }
 }
 
@@ -28,41 +28,59 @@ struct RootView: View {
             Color.paper.ignoresSafeArea()
             if let l = engine.lib {
                 if l.settings.onboarded && !nav.regenre && !nav.account && l.pending?.kind != "genres" && !["asking", "noting"].contains(l.auth.step) { main } else { Welcome(lib: l) }
-            } else { VStack(spacing: 14) { Text("musique").font(.ui(80, .thin)).tracking(-3); Text(engine.trouble ?? "Tuning up").font(.ui(16)).foregroundStyle(Color.soft).multilineTextAlignment(.center) }.padding(40) }
+            } else { VStack(spacing: 10) { Title("Musique", 64); Text(engine.trouble ?? "Tuning up").font(.ui(16)).foregroundStyle(Color.soft).multilineTextAlignment(.center) }.padding(40) }
         }
-        .foregroundStyle(Color.ink).font(.ui(15)).tint(.hot).frame(minWidth: 760, minHeight: 520)
-        .overlay(alignment: .bottom) { if let t = engine.toast { Text(t).padding(.horizontal, 18).padding(.vertical, 9).background(Color.ink).foregroundStyle(Color.paper).padding(.bottom, 100).transition(.opacity).accessibilityAddTraits(.updatesFrequently) } }
+        .foregroundStyle(Color.ink).font(.ui(15)).tint(.hot).frame(minWidth: 860, minHeight: 640)
+        .overlay(alignment: .bottom) { if let t = engine.toast { Text(t).padding(.horizontal, 18).padding(.vertical, 9).background(Color.ink).foregroundStyle(Color.paper).padding(.bottom, 26).transition(.opacity).accessibilityAddTraits(.updatesFrequently) } }
         .animation(.easeOut(duration: 0.2), value: engine.toast)
     }
     var main: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                VStack(spacing: 0) { Header(); HStack(spacing: 0) { page.frame(maxWidth: .infinity, maxHeight: .infinity); if let s = nav.side { Rectangle().fill(Color.rule).frame(width: 1); SidePanel(side: s).frame(width: 330) } } }
-                if nav.now, let t = player.track, let a = engine.album(of: t) { NowPlaying(track: t, album: a).transition(still ? .opacity : .move(edge: .bottom)) }
+        GeometryReader { g in let side = min(400, max(296, g.size.width * 0.325)), room = g.size.width - side
+            HStack(spacing: 0) {
+                Stage().frame(width: side)
+                if nav.now, let t = player.track, let a = engine.album(of: t) { ScorePane(track: t, album: a).transition(still ? .opacity : .move(edge: .trailing)) } else {
+                    VStack(spacing: 0) {
+                        TopBar()
+                        HStack(spacing: 0) {
+                            if nav.side == nil || room > 740 { page.frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity).clipped() }
+                            if let s = nav.side { if room > 740 { Rectangle().fill(Color.rule).frame(width: 1) }; SidePanel(side: s).frame(width: room > 740 ? 300 : room).layoutPriority(1) }
+                        }
+                    }.frame(maxWidth: .infinity)
+                }
             }.clipped()
-            TransportBar()
         }.ignoresSafeArea(edges: .top)
     }
     @ViewBuilder var page: some View { if nav.making != nil { NewAlbumPage(making: nav.making) } else if let b = engine.band(nav.band) { BandPage(band: b).id(b.id) } else { tabs } }
-    @ViewBuilder var tabs: some View { switch nav.page { case .play: PlayPage(); case .collection: CollectionPage(); case .playlists: PlaylistsPage() } }
+    @ViewBuilder var tabs: some View { switch nav.page { case .home: HomePage(); case .albums: AlbumsView(); case .songs: SongsView(); case .bands: BandsView(); case .playlists: PlaylistsPage() } }
 }
 
-struct Header: View {
+struct TopBar: View {
     @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav; @FocusState var searching: Bool
-    var body: some View { ViewThatFits(in: .horizontal) { row(62); row(48); row(38) } }
-    func row(_ size: CGFloat) -> some View {
-        HStack(alignment: .lastTextBaseline, spacing: size * 0.42) {
-            ForEach(Page.allCases, id: \.self) { p in
-                Button { withAnimation(.snappy) { nav.page = p; nav.list = nil; nav.band = nil; nav.making = nil } } label: { Text(p.rawValue).font(.ui(size, .thin)).tracking(-size * 0.035).fixedSize() }
-                    .buttonStyle(Plain(hover: .ink)).foregroundStyle(nav.page == p ? Color.ink : Color.faint).accessibilityAddTraits(nav.page == p ? .isSelected : [])
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 18) {
+                HStack(spacing: 7) { Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.soft); TextField("Search", text: $nav.search).textFieldStyle(.plain).focused($searching) }.padding(.horizontal, 10).frame(height: 30).background(Color.lift).overlay { Rectangle().strokeBorder(Color.ink, lineWidth: searching ? 2 : 0) }.frame(maxWidth: 230)
+                Spacer(minLength: 0)
+                SettingsLink { Gauge5(lib: engine.lib) }.buttonStyle(Plain(hover: .ink)).foregroundStyle(Color.soft)
+                Button("New Album") { withAnimation(.snappy) { nav.side = nil; nav.making = .choose } }.buttonStyle(Solid()).fixedSize()
             }
-            Spacer(minLength: 10)
-            VStack(spacing: 4) { TextField("search", text: $nav.search).textFieldStyle(.plain).focused($searching); Rectangle().fill(searching ? Color.hot : Color.faint).frame(height: 1) }.frame(minWidth: 90, maxWidth: 180)
-            SettingsLink { Gauge5(lib: engine.lib) }.buttonStyle(Plain(hover: .ink)).foregroundStyle(Color.soft)
+            ViewThatFits(in: .horizontal) { row(true); row(false) }
         }
-        .padding(.horizontal, 36).padding(.bottom, 10)
-        .onChange(of: nav.search) { if !nav.search.isEmpty { nav.page = .collection; nav.band = nil; nav.making = nil } }
-        .frame(height: 106, alignment: .bottom).background { Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
+        .padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 14)
+        .onChange(of: nav.search) { if !nav.search.isEmpty, ![.albums, .songs, .bands].contains(nav.page) || nav.band != nil || nav.making != nil { nav.go(.albums) } }
+        .background { Button("") { nav.now = false; searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
+    }
+    func row(_ words: Bool) -> some View {
+        HStack(spacing: words ? 20 : 15) {
+            ForEach(Page.allCases, id: \.self) { p in let on = nav.page == p && nav.band == nil && nav.making == nil
+                Button { nav.go(p); if nav.side != nil { nav.side = nil } } label: { Text(p.rawValue.capitalized).font(.ui(16, .bold)).padding(.bottom, 5).overlay(alignment: .bottom) { Rectangle().fill(on ? Color.ink : .clear).frame(height: 3) }.fixedSize() }.buttonStyle(Plain(hover: .ink)).foregroundStyle(on ? Color.ink : Color.soft).accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer(minLength: 6); side("Up Next", "list.bullet", .next, words); side("Talk to Claude", "bubble.left.fill", .talk, words)
+        }
+    }
+    func side(_ n: String, _ icon: String, _ s: Side, _ words: Bool) -> some View {
+        let on = nav.side == s
+        return Button { nav.side = on ? nil : s } label: { Group { if words { Text(n).font(.ui(14, .bold)) } else { Image(systemName: icon) } }.padding(.bottom, 5).overlay(alignment: .bottom) { Rectangle().fill(on ? Color.hot : .clear).frame(height: 3) }.fixedSize() }.buttonStyle(Plain(hover: .ink)).foregroundStyle(on ? Color.hot : Color.soft).accessibilityLabel(n).accessibilityAddTraits(on ? .isSelected : []).help(n)
     }
 }
 struct Gauge5: View {
@@ -71,7 +89,7 @@ struct Gauge5: View {
         let console = lib?.auth.account == "console", spent = lib?.spent ?? 0, budget = lib?.settings.budget ?? 5, usage = console ? spent / budget : lib?.usage?.now, cap = console ? 1 : lib?.settings.cap ?? 0.8, paused = lib?.settings.paused ?? false
         HStack(spacing: 9) {
             Text(paused ? "paused" : console ? "\(spent.formatted(.currency(code: "USD"))) today" : usage.map { "\(Int(($0 * 100).rounded()))% of 5 hours" } ?? "Claude").font(.ui(13)).fixedSize()
-            ZStack(alignment: .leading) { Rectangle().fill(Color.rule); Rectangle().fill(.heat).frame(width: 64 * min(1, usage ?? 0)); Rectangle().fill(Color.soft).frame(width: 1, height: 11).offset(x: 64 * cap) }.frame(width: 64, height: 5)
+            ZStack(alignment: .leading) { Rectangle().fill(Color.rule); Rectangle().fill(Color.ink).frame(width: 64 * min(1, usage ?? 0)); Rectangle().fill(Color.hot).frame(width: 2, height: 11).offset(x: 64 * cap) }.frame(width: 64, height: 5)
         }.help(console ? "What Claude has cost today on your Console account, against your daily budget." : "How much of your 5-hour limit is used. The line is where Claude stops writing.")
     }
 }
@@ -118,7 +136,7 @@ struct SongRow: View {
             Group { if player.id == track.id { Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.system(size: 11)) } else { Text("\(number)").monospacedDigit() } }.frame(width: 24, alignment: .leading).opacity(track.ready ? 1 : 0.8)
             Text(track.title).font(.ui(15, player.id == track.id ? .bold : .plain)).lineLimit(1).opacity(track.ready ? 1 : 0.8)
             Spacer(minLength: 8)
-            if let j = jobs.forTrack(track.id) { Text(j.progress).font(.ui(13)).monospacedDigit() } else if !track.ready { Button(track.status == "failed" ? "didn't work, try again" : "write this next") { engine.write(track) }.buttonStyle(Plain(hover: nil)).font(.ui(13, over ? .medium : .plain)) }
+            if let j = jobs.forTrack(track.id) { Text(j.progress).font(.ui(13)).monospacedDigit() } else if !track.ready { Button(track.status == "failed" ? "Didn't work, try again" : "Write This Next") { engine.write(track) }.buttonStyle(Plain(hover: nil)).font(.ui(13, over ? .medium : .plain)) }
             if track.ready { Heart(track: track); Text(clock(track.duration)).monospacedDigit().frame(width: 42, alignment: .trailing) }
         }
         .padding(.horizontal, 6).frame(height: 36).background(.foreground.opacity(over ? 0.09 : 0)).overlay(alignment: .top) { Rectangle().fill(.foreground.opacity(0.17)).frame(height: 1) }
