@@ -1,7 +1,7 @@
 # Makes the app's fonts from open-licence ones (SIL OFL), since Windows has no Futura or Avenir. Needs fonttools.
 # fonts.py <folder>            the fonts the app ships with
 # fonts.py <folder> --compare  a picture of the candidates for headings
-import sys, os, urllib.request, urllib.parse
+import sys, os, time, urllib.request, urllib.parse
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -10,7 +10,12 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 COMMIT = '2aa2768a1ab6a957bc7a6623038282a862777038'; out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 def get(p):
     f = os.path.join(out, 'src-' + os.path.basename(p))
-    if not os.path.exists(f): urllib.request.urlretrieve(f'https://raw.githubusercontent.com/google/fonts/{COMMIT}/ofl/{urllib.parse.quote(p)}', f)
+    for n in range(6):
+        if os.path.exists(f): break
+        try: urllib.request.urlretrieve(f'https://raw.githubusercontent.com/google/fonts/{COMMIT}/ofl/{urllib.parse.quote(p)}', f)
+        except OSError:
+            if n == 5: raise
+            time.sleep(2 ** n)
     return f
 def make(src, weight, family, name, squeeze=1.0):
     f = TTFont(get(src))
