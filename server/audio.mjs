@@ -1,0 +1,31 @@
+// Loudness, limiting and file formats, using only what every Mac already has (afconvert).
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { execFile, execFileSync } from 'node:child_process';
+const tmp = ext => path.join(os.tmpdir(), `musique-${crypto.randomBytes(6).toString('hex')}.${ext}`);
+
+/** Integrated loudness in LUFS (ITU-R BS.1770: K-weighting, 400 ms blocks, two gates). x is interleaved stereo. */
+export function loudness(x, SR) {
+  const n = x.length / 2, hop = Math.round(SR / 10), steps = Math.floor(n / hop), e = new Float64Array(steps);
+  const shelf = (() => { const G = 3.999843853973347, Q = .7071752369554196, K = Math.tan(Math.PI * 1681.974450955533 / SR), Vh = 10 ** (G / 20), Vb = Vh ** .4996667741545416, a0 = 1 + K / Q + K * K; return [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0]; })();
+  const high = (() => { const Q = .5003270373238773, K = Math.tan(Math.PI * 38.13547087602444 / SR), a0 = 1 + K / Q + K * K; return [1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0]; })();
+  for (let c = 0; c < 2; c++) { let p1 = 0, p2 = 0, q1 = 0, q2 = 0; const [a, b, d, f, g] = shelf, [h, k, l, m, o] = high; for (let i = 0; i < steps * hop; i++) { const v = x[2 * i + c], y = a * v + p1; p1 = b * v - f * y + p2; p2 = d * v - g * y; const z = h * y + q1; q1 = k * y - m * z + q2; q2 = l * y - o * z; e[i / hop | 0] += z * z / hop; } }
+  const blocks = []; for (let i = 0; i + 4 <= steps; i++) blocks.push((e[i] + e[i + 1] + e[i + 2] + e[i + 3]) / 4);
+  const lufs = p => -.691 + 10 * Math.log10(p + 1e-15), mean = b => b.reduce((s, v) => s + v, 0) / Math.max(1, b.length), first = blocks.filter(p => lufs(p) > -70), gate = lufs(mean(first)) - 10; return first.length ? lufs(mean(first.filter(p => lufs(p) > gate))) : -70;
+}
+/** Applies gain in place, turning down for peaks a moment before they arrive. */
+export function limit(x, SR, gain, ceiling = .82) {
+  const n = x.length / 2, W = Math.round(.004 * SR), back = 1 - Math.exp(-1 / (.09 * SR)), need = new Float32Array(n), q = new Int32Array(n); let head = 0, tail = 0, g = 1, sum = W; const ring = new Float32Array(W).fill(1);
+  for (let i = 0; i < n; i++) { const p = Math.max(Math.abs(x[2 * i]), Math.abs(x[2 * i + 1])) * gain; need[i] = p > ceiling ? ceiling / p : 1; }
+  for (let i = 0; i < n + W; i++) { // sliding minimum over the next W samples, recovering slowly, then smoothed over W
+    if (i < n) { while (tail > head && need[q[tail - 1]] >= need[i]) tail--; q[tail++] = i; } const at = i - W; while (head < tail && q[head] < at) head++;
+    const m = head < tail ? need[q[head]] : 1; g = m < g ? m : g + (m - g) * back; sum += g - ring[i % W]; ring[i % W] = g; if (at >= 0) { const v = gain * Math.min(1, sum / W); x[2 * at] *= v; x[2 * at + 1] *= v; }
+  }
+}
+function wav(x, SR, bits) { const data = Buffer.from(x.buffer, x.byteOffset, x.byteLength), h = Buffer.alloc(44), f = bits / 8; h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(bits === 32 ? 3 : 1, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(SR, 24); h.writeUInt32LE(SR * 2 * f, 28); h.writeUInt16LE(2 * f, 32); h.writeUInt16LE(bits, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40); return Buffer.concat([h, data]); }
+/** Saves interleaved stereo (Float32Array or Int16Array) as AAC. */
+export async function encode(x, SR, out, rate) {
+  const w = tmp('wav'), part = out + '.part.m4a'; try { fs.writeFileSync(w, wav(x, SR, x instanceof Float32Array ? 32 : 16)); await new Promise((ok, no) => execFile('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', String(rate), '-q', '127', '-s', '2', w, part], (e, _, err) => e ? no(new Error(`Couldn't save the audio: ${err || e.message}`)) : ok())); fs.renameSync(part, out); } finally { fs.rmSync(w, { force: true }); fs.rmSync(part, { force: true }); }
+}
+/** Reads any audio file as interleaved 16-bit samples. */
+export function decode(file) {
+  const w = tmp('wav'); try { execFileSync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16', file, w]); const b = fs.readFileSync(w); let o = 12; while (b.toString('latin1', o, o + 4) !== 'data') o += 8 + b.readUInt32LE(o + 4) + (b.readUInt32LE(o + 4) & 1); const n = Math.min(b.readUInt32LE(o + 4), b.length - o - 8) & ~3; return new Int16Array(b.buffer.slice(b.byteOffset + o + 8, b.byteOffset + o + 8 + n)); } finally { fs.rmSync(w, { force: true }); }
+}

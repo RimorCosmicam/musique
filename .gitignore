@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+/data/
+/dist/
+/Musique.app/
+/mac/build/
+/mac/vendor/
+/test/.mode
+/test/.account

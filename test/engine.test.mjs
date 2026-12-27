@@ -1,0 +1,29 @@
+import test, { after } from 'node:test'; import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const PORT = 4751, base = `http://localhost:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'musique-test-')), modeFile = new URL('./.mode', import.meta.url), mode = m => fs.writeFileSync(modeFile, m);
+mode('out');
+const srv = spawn(process.execPath, ['server/index.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT, MUSIQUE_DATA: dir, MUSIQUE_CLAUDE: path.join(import.meta.dirname, 'fake-claude.mjs') }, stdio: 'ignore' });
+const ctl = new AbortController(); after(() => { ctl.abort(); srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(modeFile, { force: true }); fs.rmSync(new URL('./.account', import.meta.url), { force: true }); });
+const state = () => fetch(base + '/api/state').then(r => r.json()), post = (p, b = {}, h = { 'x-musique': '1' }) => fetch(`${base}/api/${p}`, { method: 'POST', headers: h, body: JSON.stringify(b) });
+const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const s = await state().catch(() => null); if (s && f(s)) return s; if (Date.now() > end) throw new Error('Timed out: ' + JSON.stringify(s && { why: s.why, note: s.note, t: s.tracks.map(t => t.status) })); await new Promise(r => setTimeout(r, 80)); } };
+test('from signed out to a filled library, through every kind of stop', async () => {
+  await until(s => s.why === 'signin'); fetch(base + '/api/events', { signal: ctl.signal }).then(async r => { for await (const _ of r.body); }).catch(() => {});
+  assert.equal((await post('genres', {}, {})).status, 403); assert.equal((await post('genres', { genres: ['jungle'] })).status, 400);
+  mode('limit'); await post('auth'); await until(s => s.why === 'onboarding'); await post('settings', { ahead: 3 });
+  await post('genres', { genres: ['jungle', 'folk', 'blues', 'funk', 'soul'] }); let s = await state(); assert.equal(s.settings.onboarded, false); assert.ok(s.pending.questions.length >= 3, 'asks even when Claude is unreachable'); await post('answer', { answers: ['the sea', '', 'nobody'] }); assert.match((await state()).taste, /the sea/); s = await until(s => s.why === 'limit'); assert.ok(s.until > Date.now()); assert.equal(s.albums.length, 0);
+});
+test('the share you allow is respected, and raising it resumes', async () => {
+  srv.kill(); await new Promise(r => srv.once('exit', r)); mode('high');
+  const again = spawn(process.execPath, ['server/index.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT, MUSIQUE_DATA: dir, MUSIQUE_CLAUDE: path.join(import.meta.dirname, 'fake-claude.mjs') }, stdio: 'ignore' }); after(() => again.kill());
+  await until(s => s.auth.signedIn); fetch(base + '/api/events', { signal: ctl.signal }).then(async r => { for await (const _ of r.body); }).catch(() => {});
+  let s = await until(s => s.why === 'cap' && !s.jobs.length); assert.ok(s.albums.length < 5, 'stopped early'); const n = s.albums.length;
+  mode('ok'); await post('settings', { cap: 1 }); s = await until(s => s.albums.length === 5 && s.tracks.filter(t => t.status === 'ready').length >= 3 && !s.jobs.length, 30000); assert.ok(n < 5);
+  assert.deepEqual([...new Set(s.albums.map(a => a.genre))].sort(), ['blues', 'folk', 'funk', 'jungle', 'soul']);
+  const svg = await (await fetch(`${base}/cover/${s.albums[0].id}.svg`)).text(); assert.ok(!svg.includes('script'), 'unsafe sleeve replaced');
+  const t = s.tracks.find(t => t.status === 'ready'), a = await fetch(`${base}/api/track/${t.id}/audio.m4a`, { headers: { range: 'bytes=0-99' } }); assert.equal(a.status, 206); assert.equal((await a.arrayBuffer()).byteLength, 100);
+  const two = s.tracks.filter(t => t.status === 'ready').slice(0, 2).map(t => t.id), pl = await (await fetch(base + '/api/playlist', { method: 'POST', headers: { 'x-musique': '1' }, body: '{}' })).json(); for (const add of two) await post('playlist', { id: pl.id, add });
+  await post('playlist', { id: pl.id, order: [two[1], 'nope', two[0]] }); assert.deepEqual((await state()).playlists.find(p => p.id === pl.id).tracks, [two[1], two[0]], 'reordered, strangers ignored');
+  await post('talk', { message: 'brushes please' }); s = await state(); assert.equal(s.albums.length, 5, 'nothing is made before the questions'); assert.ok(!s.jobs.length); assert.equal(s.pending.questions.length, 3, 'topped up to three'); assert.equal(s.pending.questions[0].q, 'How soft?');
+  assert.equal((await post('album', { brief: 'sneaking past' })).status, 404); await post('answer', { answers: ['very', 'You decide', 'too busy'] }); s = await until(s => s.albums.length === 6); assert.equal(s.pending, null); assert.equal(s.taste, 'likes brushes'); assert.match(s.albums.at(-1).asked, /How soft\? very/);
+  await until(s => !s.jobs.length); mode('bad'); const w = (await state()).tracks.find(t => t.status === 'planned'); await post('write', { id: w.id }); await until(s => ['planned', 'failed'].includes(s.tracks.find(t => t.id === w.id).status) && s.why === 'retry');
+});

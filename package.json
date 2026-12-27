@@ -1,0 +1,18 @@
+{
+  "name": "musique",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "A music player where Claude writes the music, ahead of you.",
+  "scripts": {
+    "prepare-instruments": "node scripts/prepare.mjs",
+    "start": "node server/index.mjs",
+    "test": "node --test test/*.test.mjs",
+    "app": "bash mac/build.sh",
+    "release": "bash mac/build.sh --release"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
