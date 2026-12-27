@@ -7,3 +7,7 @@ node_modules/
 /mac/vendor/
 /test/.mode
 /test/.account
+/win/Fonts/
+/win/bin/
+/win/obj/
+/out/

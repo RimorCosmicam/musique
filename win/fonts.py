@@ -1,6 +1,5 @@
 # Makes the app's fonts from open-licence ones (SIL OFL), since Windows has no Futura or Avenir. Needs fonttools.
-# fonts.py <folder>            the fonts the app ships with
-# fonts.py <folder> --compare  a picture of the candidates for headings
+# fonts.py <folder>
 import sys, os, time, urllib.request, urllib.parse
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
@@ -43,10 +42,6 @@ def make(src, weight, family, name, squeeze=1.0):
     for i, v in ((1, family), (2, 'Regular'), (3, f'{family} {weight}'), (4, f'{family} {weight}'), (6, f'{family.replace(" ", "")}-{weight}'), (16, family), (17, str(weight))): n.setName(v, i, 3, 1, 0x409)
     f['OS/2'].usWeightClass = weight; f['OS/2'].fsSelection = f['OS/2'].fsSelection & ~0x21 | 0x40; f['head'].macStyle = 0
     p = os.path.join(out, name); f.save(p); return p
-if '--compare' in sys.argv:
-    from PIL import Image, ImageDraw, ImageFont
-    c = [('Jost 900 x.76', make('jost/Jost[wght].ttf', 900, 'A', 'a.ttf', .76)), ('League Spartan 900 x.72', make('leaguespartan/LeagueSpartan[wght].ttf', 900, 'B', 'b.ttf', .72)), ('Barlow Condensed 900', get('barlowcondensed/BarlowCondensed-Black.ttf')), ('Sofia Sans XC 900 x1.2', make('sofiasansextracondensed/SofiaSansExtraCondensed[wght].ttf', 900, 'D', 'd.ttf', 1.2))]
-    im = Image.new('RGB', (1300, 820), '#f3e6cb'); d = ImageDraw.Draw(im)
-    for i, (n, p) in enumerate(c):
-        y = 14 + i * 200; d.text((20, y), 'The Heron Takes the Ferry', font=ImageFont.truetype(p, 92), fill='#12403f'); d.text((20, y + 100), 'Play the keys  Sixteen Keys, One Door  98.4%', font=ImageFont.truetype(p, 44), fill='#12403f'); d.text((20, y + 158), n, font=ImageFont.truetype(get('barlowcondensed/BarlowCondensed-SemiBold.ttf'), 20), fill='#e8502a')
-    im.save(os.path.join(out, 'compare.png'))
+make('jost/Jost[wght].ttf', 900, 'Musique Show', 'show.ttf', .76)
+for w in (500, 600, 700): make('jost/Jost[wght].ttf', w, 'Musique Text', f'text-{w}.ttf')
+os.replace(get('jost/OFL.txt'), os.path.join(out, 'OFL.txt')); os.remove(get('jost/Jost[wght].ttf'))
