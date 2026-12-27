@@ -2,6 +2,8 @@ name: windows
 on: { push: { branches: [windows, main] }, workflow_dispatch: {} }
 permissions: { contents: read }
 concurrency: { group: 'windows-${{ github.ref }}', cancel-in-progress: true }
+env: { GH_TOKEN: '${{ github.token }}' }
+defaults: { run: { shell: bash } }
 jobs:
   build:
     runs-on: windows-latest
@@ -9,43 +11,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install fonttools && python win/fonts.py win/Fonts
-      - run: dotnet publish win/Musique.csproj -c Release -r win-x64 --self-contained -o out/app
+      - run: dotnet publish win/Musique.csproj -c Release -r win-x64 --self-contained -o out/Musique
+      - run: mkdir -p data; gh release download sounds -p sounds.zip -D data; 7z x -y -odata data/sounds.zip > /dev/null; win/pack.sh out/Musique
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: out/app, retention-days: 5, compression-level: 1 }
+        with: { name: Musique-windows, path: out, retention-days: 7, compression-level: 6 }
   engine:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 12
     strategy: { fail-fast: false, matrix: { part: [score chart, engine, onboarding, codec, claude] } }
-    env: { MUSIQUE_CODEC: '${{ github.workspace }}\out\app\Musique.exe', GH_TOKEN: '${{ github.token }}', PART: '${{ matrix.part }}' }
+    env: { MUSIQUE_CODEC: '${{ github.workspace }}\out\Musique\Musique.exe', PART: '${{ matrix.part }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: app, path: out/app }
-      - shell: bash
-        run: |
-          mkdir -p data; gh release download sounds -p sounds.zip -D data; 7z x -y -odata data/sounds.zip > /dev/null
+        with: { name: Musique-windows, path: out }
+      - run: |
+          mkdir -p data; cp -r out/Musique/engine/data/sounds data/
           case "$PART" in
             codec) node scripts/align.mjs;;
             claude) node -e "import('./server/claude.mjs').then(async c => { console.log(await c.authStatus()); await c.install(); console.log('installed and signed by Anthropic', await c.authStatus()); process.exit(0) })" && MUSIQUE_EXPECT_CLAUDE=1 node --test --test-name-pattern "signed by Anthropic" test/onboarding.test.mjs;;
             *) node --test $(printf 'test/%s.test.mjs ' $PART);;
           esac
-
   app:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 12
     strategy: { fail-fast: false, matrix: { part: [check, snapshots] } }
-    env: { MUSIQUE_CODEC: '${{ github.workspace }}\out\app\Musique.exe', MUSIQUE_DATA: '${{ github.workspace }}\demo', GH_TOKEN: '${{ github.token }}', PART: '${{ matrix.part }}' }
+    env: { MUSIQUE_CODEC: '${{ github.workspace }}\out\Musique\Musique.exe', MUSIQUE_DATA: '${{ github.workspace }}\demo', PART: '${{ matrix.part }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: app, path: out/app }
-      - shell: bash
-        run: |
-          mkdir -p data demo out/shots; gh release download sounds -p sounds.zip -D data; 7z x -y -odata data/sounds.zip > /dev/null; node test/demo.mjs
-          mkdir -p out/app/engine/data; cp -r server out/app/engine/; mv data/sounds out/app/engine/data/; cp "$(cygpath "$(node -p process.execPath)")" out/app/node.exe
-          [ "$PART" = check ] && A="--check" || A="--snapshots out/shots"; R=0; out/app/Musique.exe $A > out/log.txt 2>&1 || R=$?; cat out/log.txt; exit $R
+        with: { name: Musique-windows, path: out }
+      - run: |
+          mkdir -p data demo shots; cp -r out/Musique/engine/data/sounds data/; node test/demo.mjs
+          [ "$PART" = check ] && A="--check" || A="--snapshots shots"; R=0; timeout 240 out/Musique/Musique.exe $A > log.txt 2>&1 || R=$?; cat log.txt; exit $R
       - if: always() && matrix.part == 'snapshots'
         uses: actions/upload-artifact@v4
-        with: { name: shots, path: out/shots, retention-days: 5 }
+        with: { name: shots, path: shots, retention-days: 5 }

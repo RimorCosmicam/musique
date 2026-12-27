@@ -2,8 +2,8 @@
 # Draws the icon again, into mac/icon.icns and win/icon.ico. Needs a Mac.
 set -euo pipefail
 cd "$(dirname "$0")/../.."; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; mkdir "$T/icon.iconset"
-python3 scripts/icon/strings.py "$T"; swiftc -O scripts/icon/bloom.swift -o "$T/bloom"
-one() { local n=10 g=.85; [ "$2" -le 40 ] && n=7 g=.45; [ "$2" -le 24 ] && n=5 g=.2; "$T/bloom" "$T" "$1" $n "$2" $g "$3"; }
+swiftc -O scripts/icon/draw.swift -o "$T/draw"
+one() { python3 scripts/icon/shelf.py "$1" "$2" "$T/one.svg"; "$T/draw" "$T/one.svg" "$3" "$2"; }
 for z in 16 32 128 256 512; do one mac $z "$T/icon.iconset/icon_${z}x$z.png"; one mac $((z * 2)) "$T/icon.iconset/icon_${z}x$z@2x.png"; done; iconutil -c icns "$T/icon.iconset" -o mac/icon.icns
 for z in 16 20 24 32 40 48 64 128 256; do one win $z "$T/$z.png"; done
 python3 - "$T" <<'P'
