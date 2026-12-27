@@ -9,7 +9,7 @@ rm -rf "$APP/engine"; mkdir -p "$APP/engine/data"; cp -r server "$APP/engine/ser
 NODE="$(cygpath "$(node -p process.execPath)")"; cp "$NODE" "$APP/node.exe"
 N="$APP/THIRD_PARTY_NOTICES.txt"; echo "Musique includes the software below. The instrument recordings are CC0 (public domain)." > "$N"
 notice() { [ -f "$2" ] || { echo "No licence found for $1"; exit 1; }; printf '\n\n===== %s =====\n\n' "$1" >> "$N"; cat "$2" >> "$N"; }
-notice "Node.js" "$(dirname "$NODE")/LICENSE"; NET="$(dirname "$(cygpath "$(command -v dotnet)")")"; notice ".NET" "$NET/LICENSE.txt"; notice ".NET (its own notices)" "$NET/ThirdPartyNotices.txt"; notice "Jost, as Musique Show and Musique Text" win/Fonts/OFL.txt
+curl -fsSL --retry 4 --retry-all-errors "https://raw.githubusercontent.com/nodejs/node/$(node --version)/LICENSE" -o out/node-licence.txt; notice "Node.js" out/node-licence.txt; rm out/node-licence.txt; NET="$(dirname "$(cygpath "$(command -v dotnet)")")"; notice ".NET" "$NET/LICENSE.txt"; notice ".NET (its own notices)" "$NET/ThirdPartyNotices.txt"; notice "Jost, as Musique Show and Musique Text" win/Fonts/OFL.txt
 # Every package that ends up in the app, with the licence it names.
 P="$(cygpath "${NUGET_PACKAGES:-$USERPROFILE/.nuget/packages}")"
 node -e 'const a = require(process.argv[1]); for (const [k, v] of Object.entries(a.libraries)) if (v.type === "package") console.log(k.toLowerCase())' "$(cygpath -m "$PWD")/win/obj/project.assets.json" | sort | while read -r k; do

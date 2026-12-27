@@ -36,7 +36,6 @@ sealed class Deck : ISampleProvider, IDisposable
     /// Tests run without speakers, on the computer's own clock.
     public static bool Mute;
     public static string? NoSpeakers;
-    public int Overruns;
 
     public long Frames => parts.Length == 0 ? 0 : parts[0].Length / 2;
     public double Length => Frames / (double)Pcm.Rate;

@@ -53,14 +53,15 @@ static class Sleeve
     /// Sleeves name fonts Windows doesn't have, so they get the closest one that comes with the app or the system.
     sealed class Fonts : ITypefaceProvider
     {
-        static readonly Dictionary<string, SKTypeface> own = [];
+        static readonly Dictionary<string, SKTypeface> own = []; static readonly HashSet<string> asked = [];
         static SKTypeface Own(string f) { if (own.TryGetValue(f, out var t)) return t; using var s = Application.GetResourceStream(new Uri($"pack://application:,,,/Fonts/{f}.ttf")).Stream; using var m = new MemoryStream(); s.CopyTo(m); return own[f] = SKTypeface.FromData(SKData.CreateCopy(m.ToArray())); }
         public SKTypeface? FromFamilyName(string names, SKFontStyleWeight weight, SKFontStyleWidth width, SKFontStyleSlant slant)
         {
             foreach (var n in names.Split(',').Select(n => n.Trim(' ', '"', '\'').ToLowerInvariant()))
             {
-                var heavy = (int)weight >= 700;
-                if (n.Contains("condensed") || n.Contains("impact")) return Own("show"); if (n.StartsWith("futura")) return heavy && (int)weight >= 800 ? Own("show") : Own(heavy ? "text-700" : "text-500");
+                var heavy = (int)weight >= 700; if (Entry.Testing && asked.Add($"{names} {weight} {width}")) Console.WriteLine($"font {names} {weight} {width}");
+                // On a Mac the heaviest Helvetica Neue is its condensed one.
+                if (n.Contains("condensed") || n.Contains("impact") || n == "helvetica neue" && (int)weight >= 800) return Own("show"); if (n.StartsWith("futura")) return heavy && (int)weight >= 800 ? Own("show") : Own(heavy ? "text-700" : "text-500");
                 if (n.StartsWith("avenir") || n is "gill sans" or "optima" or "copperplate") return Own(heavy ? "text-700" : (int)weight >= 600 ? "text-600" : "text-500");
                 var there = n switch { "helvetica neue" or "helvetica" or "sans-serif" => "Arial", "didot" or "bodoni 72" or "serif" => "Georgia", "rockwell" or "american typewriter" => "Cambria", _ => n };
                 var t = SKTypeface.FromFamilyName(there, weight, width, slant); if (t != null && string.Equals(t.FamilyName, there, StringComparison.OrdinalIgnoreCase)) return t;
