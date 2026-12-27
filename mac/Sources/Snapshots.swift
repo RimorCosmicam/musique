@@ -22,7 +22,7 @@ import SwiftUI
         }
         func check(_ what: String, _ good: Bool) { print(good ? "ok  " : "FAIL", what, String(format: "(%.1f of %.0f s)", p.time, p.length)) }
         // The timelines are found where they really are, so a change of layout can't fool the test.
-        func pad(_ right: Bool) -> NSRect { var all: [NSRect] = []; func walk(_ v: NSView) { if v is MouseTrack.Pad { all.append(v.convert(v.bounds, to: nil)) }; v.subviews.forEach(walk) }; walk(host); return (right ? all.max { $0.maxX < $1.maxX } : all.filter { $0.height > 40 }.min { $0.minX < $1.minX }) ?? .zero }
+        func pad(_ right: Bool) -> NSRect { var all: [NSRect] = []; func walk(_ v: NSView) { if v is MouseTrack.Pad { all.append(v.convert(v.bounds, to: nil)) }; v.subviews.forEach(walk) }; walk(host); return (right ? all.max { $0.maxX < $1.maxX } : all.filter { $0.height > 20 }.min { $0.minX < $1.minX }) ?? .zero }
         p.seek(5); rest(1); let strip = pad(false), bar = strip.midY; func x(_ f: CGFloat) -> CGFloat { strip.minX + strip.width * f }
         mouse([x(0.5)], y: bar); check("clicking the timeline jumps", abs(p.time / p.length - 0.5) < 0.02)
         let mid = p.time; mouse([x(0.5), x(0.6), x(0.7), x(0.85)], y: bar) { check("the music waits while dragging the timeline", abs(p.time - mid) < 0.05) }; check("dragging the timeline seeks", abs(p.time / p.length - 0.85) < 0.02)
@@ -30,7 +30,14 @@ import SwiftUI
         mouse([l + 200, l + 150, l + 100, l], y: y); check("pulling the notes left goes forward", p.time > 41 && p.time < 44)
         p.seek(40); rest(0.6); mouse([l, l + 100, l + 200], y: y); check("pulling them right goes back", p.time > 36 && p.time < 39)
         p.seek(40); rest(0.6); mouse([l + 60], y: y); check("clicking a note goes to it", p.time > 42 && p.time < 46)
-        p.toggle(); rest(0.5); p.seek(40); rest(0.3); mouse([x(0.4), x(0.6), x(0.68)], y: bar); check("seeking while playing keeps playing", p.playing && abs(p.time / p.length - 0.68) < 0.03)
+        p.toggle(); rest(0.5); p.seek(40); rest(0.3); let plain = pad(false); mouse([0.4, 0.6, 0.68].map { plain.minX + plain.width * $0 }, y: plain.midY); check("the plain bar seeks while the score is open, and it keeps playing", p.playing && abs(p.time / p.length - 0.68) < 0.03)
+        // The big score: where it's drawn against where the music is, including while the app is blocked.
+        func find(_ v: NSView) -> RollView? { (v as? RollView) ?? v.subviews.lazy.compactMap(find).first }
+        if let r = find(host) {
+            p.seek(30); for _ in 0..<20 { r.follow(); rest(0.02) }; let begun = r.starts; var off: [Double] = [], lead: [Double] = []
+            for i in 0..<300 { if i % 60 == 59 { Thread.sleep(forTimeInterval: 0.12) } else { rest(1 / 120) }; CATransaction.flush(); let s = r.shown, now = CACurrentMediaTime(); off.append(abs(s - p.time)); lead.append(s - now); if i % 2 == 0 { r.follow() } }
+            check(String(format: "the big score glides: %.1f ms of wobble, at most %.0f ms from the music, %d restarts", (lead.max()! - lead.min()!) * 1000, off.max()! * 1000, r.starts - begun), lead.max()! - lead.min()! < 0.008 && off.max()! < 0.05 && r.starts == begun)
+        } else { check("the big score is there", false) }
         e.stop(); exit(0)
     }
     static func run(_ dir: String) {
@@ -48,7 +55,7 @@ import SwiftUI
         m.nav.page = .bands; shot("bands", 1200, 800, dark: false, RootView()); m.nav.page = .songs; shot("songs", 1200, 800, dark: false, RootView())
         m.player.cue(m.engine.ready.first?.id, at: 40); m.nav.side = .talk; m.nav.page = .playlists; shot("playlists", 1200, 800, dark: false, RootView())
         m.nav.list = m.engine.playlists.first?.id; m.nav.side = .next; shot("playlist", 1200, 800, dark: true, RootView())
-        m.nav.now = true; shot("now", 1200, 800, dark: true, RootView()); m.nav.code = true; shot("code", 900, 640, dark: true, RootView())
+        m.nav.now = true; shot("now", 1200, 800, dark: true, RootView()); shot("now-small", 860, 640, dark: false, RootView()); m.nav.code = true; shot("code", 900, 640, dark: true, RootView())
         shot("mini", 280, 280, dark: true, MiniPlayer(over: true)); shot("settings", 520, 560, dark: false, SettingsView()); m.nav.regenre = true; shot("genres", 1200, 800, dark: true, RootView())
         // A made-up track being written, to see the live tile.
         m.nav.regenre = false; m.nav.now = false; m.nav.side = nil; m.nav.page = .home; m.nav.code = false

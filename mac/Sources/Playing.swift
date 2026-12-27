@@ -26,18 +26,23 @@ struct MouseTrack: NSViewRepresentable {
 }
 /// The record that's playing, always in view: the sleeve edge to edge, the whole song as its timeline, and the controls.
 struct Stage: View {
-    @EnvironmentObject var engine: Engine; @EnvironmentObject var player: Player; @EnvironmentObject var nav: Nav; @EnvironmentObject var jobs: Jobs; @Environment(\.openWindow) var openWindow
+    @EnvironmentObject var engine: Engine; @EnvironmentObject var player: Player; @EnvironmentObject var nav: Nav; @Environment(\.openWindow) var openWindow
     var body: some View {
-        if let track = player.track, let album = engine.album(of: track) { deck(track, album, Tint(album)) } else { warming }
+        if let track = player.track, let album = engine.album(of: track) { deck(track, album, Tint(album)) } else { Warming() }
     }
     func deck(_ track: Track, _ album: Album, _ t: Tint) -> some View {
-        GeometryReader { g in let side = max(120, min(g.size.width, g.size.height - 346))
+        GeometryReader { g in // A short window with the score open gets a smaller sleeve, so what's said about the track still fits.
+            let side = max(120, min(g.size.width, g.size.height - (nav.now ? 410 : 330)))
             VStack(alignment: .leading, spacing: 0) {
-                Button { withAnimation(.snappy) { nav.now.toggle() } } label: { Cover(id: album.id).frame(width: side) }.buttonStyle(Plain(hover: nil)).padding(.top, 34).help(nav.now ? "Back to your library" : "Watch the score").accessibilityLabel(nav.now ? "Back to your library" : "Watch the score")
+                Button { withAnimation(.snappy) { nav.now.toggle() } } label: { Cover(id: album.id).frame(width: side, height: side) }.buttonStyle(Plain(hover: nil)).padding(.leading, side < g.size.width - 1 ? 22 : 0).padding(.top, 34).help(nav.now ? "Back to your library" : "Watch the score").accessibilityLabel(nav.now ? "Back to your library" : "Watch the score")
                 VStack(alignment: .leading, spacing: 0) {
                     Text(track.title).font(.ui(31, .show)).lineSpacing(-5).lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true).help(track.about ?? "")
                     Button { nav.show(band: album.artist) } label: { Text(album.artist).font(.ui(15, .medium)).lineLimit(1) }.buttonStyle(Plain(hover: nil)).help("More by \(album.artist)").padding(.top, 3)
-                    Strip(scrub: player.scrub, tint: t).frame(minHeight: 60, maxHeight: 130).padding(.top, 12)
+                    // With the score open the notes are already there, so the stage has a plain bar and tells you about the track.
+                    if nav.now {
+                        ViewThatFits(in: .vertical) { About(track: track); ScrollView { About(track: track) } }.layoutPriority(1).padding(.top, 12)
+                        SeekBar(scrub: player.scrub).padding(.top, 12)
+                    } else { Strip(scrub: player.scrub, tint: t).frame(minHeight: 32, maxHeight: 130).padding(.top, 12) }
                     HStack(spacing: 0) {
                         Button { engine.rate(track, 1) } label: { Image(systemName: track.rating == 1 ? "heart.fill" : "heart") }.accessibilityLabel(track.rating == 1 ? "Loved" : "Love").help("Love"); Spacer(minLength: 4)
                         Keys(face: t.ink, mark: t.bg); Spacer(minLength: 4)
@@ -52,8 +57,36 @@ struct Stage: View {
             }.frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
         }.background(t.bg).foregroundStyle(t.ink).contentShape(Rectangle()).contextMenu { TrackMenu(track: track) }
     }
-    /// Before the first track is finished, the stage shows it being written.
-    var warming: some View {
+}
+/// What Claude says about the track, and what it's made of.
+struct About: View {
+    let track: Track
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let a = track.about { Text(a).font(.ui(14, .medium)) }
+            Text([track.key, track.bpm.map { "\(Int($0)) bpm" }, track.meter].compactMap { $0 }.joined(separator: ", ") + "\n" + (track.instruments + (track.drums == true ? ["drums"] : [])).joined(separator: ", ")).font(.ui(13)).opacity(0.85)
+        }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+/// A plain bar for when the notes are on screen already. Click or drag to go anywhere.
+struct SeekBar: View {
+    @EnvironmentObject var player: Player; @ObservedObject var scrub: Scrub; @State private var over = false
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: player.playing ? 0.1 : 3600)) { _ in
+            let len = max(1, player.length), t = scrub.at ?? player.time, live = over || scrub.at != nil
+            VStack(spacing: 1) {
+                GeometryReader { g in let w = g.size.width, x = w * min(1, max(0, t / len))
+                    ZStack(alignment: .leading) { Rectangle().opacity(0.3).frame(height: 4); Rectangle().frame(width: x, height: 4); Rectangle().frame(width: 4, height: live ? 18 : 14).offset(x: min(w - 4, max(0, x - 2))) }.frame(maxHeight: .infinity)
+                }.frame(height: 24).overlay { MouseTrack(player: player) { _, x, w, _ in x / w * len } }.onHover { over = $0 }
+                HStack { Text(clock(t)); Spacer(); Text(clock(len)) }.font(.ui(12, .medium)).monospacedDigit()
+            }.accessibilityElement(children: .ignore).accessibilityLabel("Position").accessibilityValue("\(clock(t)) of \(clock(len))").accessibilityAdjustableAction { player.seek(player.time + ($0 == .increment ? 10 : -10)) }
+        }
+    }
+}
+/// Before the first track is finished, the stage shows it being written.
+struct Warming: View {
+    @EnvironmentObject var jobs: Jobs
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Title("Claude is writing your first track", 34).fixedSize(horizontal: false, vertical: true); Text("It takes a couple of minutes. It will be here, ready to play.").font(.ui(15))
             if let j = jobs.all.first(where: { !$0.code.isEmpty }) { Color.clear.overlay(alignment: .bottomLeading) { Text(j.code).font(.system(size: 11, design: .monospaced)).lineSpacing(4).fixedSize() }.clipped() } else { Spacer() }
@@ -113,10 +146,6 @@ struct ScorePane: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 20) { tab("Notes", false); tab("Code", true); Spacer(); Button("Close") { withAnimation(.snappy) { nav.now = false } }.keyboardShortcut(.cancelAction) }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold))
             Group { if nav.code { CodeView(id: track.id) } else { ScoreView(tint: t) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            VStack(alignment: .leading, spacing: 3) {
-                if let a = track.about { Text(a).font(.ui(16, .medium)) }
-                Text([track.key, track.bpm.map { "\(Int($0)) bpm" }, track.meter].compactMap { $0 }.joined(separator: ", ") + ". " + (track.instruments + (track.drums == true ? ["drums"] : [])).joined(separator: ", "))
-            }.font(.ui(14)).frame(maxWidth: 640, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 32).padding(.top, 40).padding(.bottom, 24).background(t.bg).foregroundStyle(t.ink)
     }
     func tab(_ n: String, _ code: Bool) -> some View { Button(n) { nav.code = code }.opacity(nav.code == code ? 1 : 0.55).accessibilityAddTraits(nav.code == code ? .isSelected : []) }
@@ -128,24 +157,10 @@ struct ScoreView: View {
 }
 struct ScoreRoll: View {
     @EnvironmentObject var player: Player; @ObservedObject var scrub: Scrub; let tint: Tint
-    static func scale(_ w: CGFloat) -> (px: CGFloat, head: CGFloat) { (max(60, w / 9), w * 0.3) }
     var body: some View {
-        Group {
-            TimelineView(.animation(paused: !player.playing)) { _ in Canvas { c, s in if let tl = player.timeline { draw(&c, s, tl, scrub.at ?? player.time) } } }
-                // Pull the score along by hand, or click a note to hear it next.
-                .overlay { MouseTrack(player: player, cursor: .openHand) { from, x, w, start in let (px, head) = Self.scale(w); return scrub.at == nil && abs(x - from) < 3 ? player.time + (x - head) / px : start - (x - from) / px } }
-        }.accessibilityElement(children: .ignore).accessibilityLabel("The notes as they play")
-    }
-    func draw(_ c: inout GraphicsContext, _ size: CGSize, _ tl: Timeline, _ t: Double) {
-        let mel = tl.tracks.filter { !$0.drum }, drums = tl.tracks.filter(\.drum), pitches = mel.lazy.flatMap(\.notes).compactMap { $0[2] }, lo = (pitches.min() ?? 40) - 1, hi = (pitches.max() ?? 80) + 1
-        let dh = drums.isEmpty ? 0 : min(size.height * 0.24, CGFloat(drums.count) * 13), top: CGFloat = 26, unit = (size.height - dh - top - 14) / (hi - lo + 1), (px, head) = Self.scale(size.width), from = t - head / px, to = t + (size.width - head) / px
-        for (i, k) in mel.enumerated() { let col = tint.marks[i % tint.marks.count]
-            for n in k.notes { guard let s = n[0], let d = n[1], let p = n[2], let v = n[3] else { continue }; if s > to { break }; if s + d < from { continue }
-                let on = t >= s && t < s + d, h = max(3, min(13, unit * 0.85)) * (on ? 1.5 : 1); c.fill(Path(CGRect(x: head + (s - t) * px, y: top + (hi - p) * unit - h / 2, width: max(3, d * px - 2), height: h)), with: .color(col.opacity(on ? 1 : s > t ? 0.25 + v * 0.5 : 0.3))) } }
-        for (i, k) in drums.enumerated() { let y = size.height - dh + (CGFloat(i) + 0.5) * dh / CGFloat(drums.count)
-            for n in k.notes { guard let s = n[0], let v = n[3] else { continue }; if s > to { break }; if s < from { continue }; let on = t >= s && t < s + 0.13, r = (1.5 + v * 3.2) * (on ? 1.8 : 1); c.fill(Path(ellipseIn: CGRect(x: head + (s - t) * px - r, y: y - r, width: r * 2, height: r * 2)), with: .color(tint.ink.opacity(on ? 1 : s > t ? 0.55 : 0.25))) } }
-        c.fill(Path(CGRect(x: head - 0.5, y: 0, width: 1, height: size.height)), with: .color(tint.ink.opacity(0.55)))
-        for s in tl.sections where s.t > from - 1 && s.t < to { let x = head + (s.t - t) * px; c.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(tint.ink.opacity(0.25))); c.draw(Text(s.name).font(.ui(13, .medium)).foregroundColor(tint.ink), at: CGPoint(x: x + 6, y: 8), anchor: .leading) }
+        // Pull the score along by hand, or click a note to hear it next.
+        Roll(scrub: scrub, tint: tint).overlay { MouseTrack(player: player, cursor: .openHand) { from, x, w, start in let (px, head) = Roll.scale(w); return scrub.at == nil && abs(x - from) < 3 ? player.time + (x - head) / px : start - (x - from) / px } }
+            .accessibilityElement(children: .ignore).accessibilityLabel("The notes as they play")
     }
 }
 struct CodeView: View {
