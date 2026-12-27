@@ -24,7 +24,7 @@ sealed record Score
 /// One play-through. The band and the drums are separate recordings mixed together here, so the drums can drop out alone.
 sealed class Game
 {
-    public static readonly int[] Counts = [4, 5, 6, 8]; public const double Close = 0.05, Near = 0.115, Slowest = 1, Fastest = 9; public static Game? Current;
+    public static readonly int[] Counts = [4, 5, 6, 8]; public const double Tight = 0.05, Near = 0.115, Slowest = 1, Fastest = 9; public static Game? Current;
     public GamePane? View; public Phase Phase { get; private set; } public Score Score { get; private set; } = new(); public Call? Call { get; private set; } public bool DrumsOut { get; private set; } public double? Best { get; private set; } public bool Record { get; private set; }
     public Falling[] Notes { get; private set; } = []; public int Round { get; private set; } public Chart? Chart { get; private set; } public double? Frozen;
     public event Action<int, Call>? Judged; public readonly Deck Deck = new(); string id = ""; int next, load; readonly DispatcherTimer beat; readonly Stopwatch clock = Stopwatch.StartNew(); Glide glide = new();
@@ -59,7 +59,7 @@ sealed class Game
     {
         if (Phase != Phase.Playing) return; var t = Time;
         // The earliest key still waiting in this lane, if it's close enough to be the one that was meant.
-        for (var i = next; i < Notes.Length && Notes[i].T < t + Near; i++) { var n = Notes[i]; if (n.Lane != lane || n.State != KeyState.Coming || Math.Abs(n.T - t) > Near) continue; var d = t - n.T; Score.Late.Add(d); n.State = n.Long ? KeyState.Holding : KeyState.Hit; if (n.Special) { Score.Caught++; Drums(true); } Mark(i, Math.Abs(d) <= Close ? Musique.Call.Perfect : Musique.Call.Good); return; }
+        for (var i = next; i < Notes.Length && Notes[i].T < t + Near; i++) { var n = Notes[i]; if (n.Lane != lane || n.State != KeyState.Coming || Math.Abs(n.T - t) > Near) continue; var d = t - n.T; Score.Late.Add(d); n.State = n.Long ? KeyState.Holding : KeyState.Hit; if (n.Special) { Score.Caught++; Drums(true); } Mark(i, Math.Abs(d) <= Tight ? Musique.Call.Perfect : Musique.Call.Good); return; }
     }
     public void Release(int lane) { if (Phase != Phase.Playing) return; var t = Time; for (var i = next; i < Notes.Length && Notes[i].T < t + 1; i++) { var n = Notes[i]; if (n.State != KeyState.Holding || n.Lane != lane) continue; var kept = t > n.End - 0.15; n.State = kept ? KeyState.Hit : KeyState.Missed; Mark(i, kept ? Musique.Call.Perfect : Musique.Call.Miss); } }
     void Mark(int i, Call c) { var s = Score; if (c == Musique.Call.Perfect) s.Perfect++; else if (c == Musique.Call.Good) s.Good++; else s.Miss++; s.Run = c == Musique.Call.Miss ? 0 : s.Run + 1; s.Longest = Math.Max(s.Longest, s.Run); Call = c; Judged?.Invoke(i, c); Touch(); }
