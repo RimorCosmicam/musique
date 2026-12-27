@@ -12,6 +12,7 @@
     <Product>Musique</Product>
     <Company>Musique</Company>
     <StartupObject>Musique.Entry</StartupObject>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>

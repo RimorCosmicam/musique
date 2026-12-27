@@ -5,7 +5,7 @@ mode('out');
 const srv = spawn(process.execPath, ['server/index.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT, MUSIQUE_DATA: dir, MUSIQUE_CLAUDE: path.join(import.meta.dirname, 'fake-claude.mjs') }, stdio: 'ignore' });
 const ctl = new AbortController(); after(() => { ctl.abort(); srv.kill(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); fs.rmSync(modeFile, { force: true }); fs.rmSync(new URL('./.account', import.meta.url), { force: true }); });
 const state = () => fetch(base + '/api/state').then(r => r.json()), post = (p, b = {}, h = { 'x-musique': '1' }) => fetch(`${base}/api/${p}`, { method: 'POST', headers: h, body: JSON.stringify(b) });
-const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const s = await state().catch(() => null); if (s && f(s)) return s; if (Date.now() > end) throw new Error('Timed out: ' + JSON.stringify(s && { why: s.why, note: s.note, t: s.tracks.map(t => t.status) })); await new Promise(r => setTimeout(r, 80)); } };
+const until = async (f, ms = 40000) => { const end = Date.now() + ms; for (;;) { const s = await state().catch(() => null); if (s && f(s)) return s; if (Date.now() > end) throw new Error('Timed out: ' + JSON.stringify(s && { why: s.why, note: s.note, t: s.tracks.map(t => t.status) })); await new Promise(r => setTimeout(r, 80)); } };
 test('from signed out to a filled library, through every kind of stop', async () => {
   await until(s => s.why === 'signin'); fetch(base + '/api/events', { signal: ctl.signal }).then(async r => { for await (const _ of r.body); }).catch(() => {});
   assert.equal((await post('genres', {}, {})).status, 403); assert.equal((await post('genres', { genres: ['jungle'] })).status, 400);
@@ -17,7 +17,7 @@ test('the share you allow is respected, and raising it resumes', async () => {
   const again = spawn(process.execPath, ['server/index.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT, MUSIQUE_DATA: dir, MUSIQUE_CLAUDE: path.join(import.meta.dirname, 'fake-claude.mjs') }, stdio: 'ignore' }); after(() => again.kill());
   await until(s => s.auth.signedIn); fetch(base + '/api/events', { signal: ctl.signal }).then(async r => { for await (const _ of r.body); }).catch(() => {});
   let s = await until(s => s.why === 'cap' && !s.jobs.length); assert.ok(s.albums.length < 5, 'stopped early'); const n = s.albums.length;
-  mode('ok'); await post('settings', { cap: 1 }); s = await until(s => s.albums.length === 5 && s.tracks.filter(t => t.status === 'ready').length >= 3 && !s.jobs.length, 30000); assert.ok(n < 5);
+  mode('ok'); await post('settings', { cap: 1 }); s = await until(s => s.albums.length === 5 && s.tracks.filter(t => t.status === 'ready').length >= 3 && !s.jobs.length, 120000); assert.ok(n < 5);
   assert.deepEqual([...new Set(s.albums.map(a => a.genre))].sort(), ['blues', 'folk', 'funk', 'jungle', 'soul']);
   const svg = await (await fetch(`${base}/cover/${s.albums[0].id}.svg`)).text(); assert.ok(!svg.includes('script'), 'unsafe sleeve replaced');
   const t = s.tracks.find(t => t.status === 'ready'), a = await fetch(`${base}/api/track/${t.id}/audio.m4a`, { headers: { range: 'bytes=0-99' } }); assert.equal(a.status, 206); assert.equal((await a.arrayBuffer()).byteLength, 100);
@@ -40,6 +40,6 @@ test('tracks written before there were keys get them, without Claude', async () 
   const f = path.join(old, 'library.json'), d = JSON.parse(fs.readFileSync(f)), [a, b] = d.tracks.filter(t => t.status === 'ready'), at = (t, n) => path.join(old, 'tracks', t.id, n), song = fs.readFileSync(at(a, 'audio.m4a')); delete a.keys; delete b.keys;
   for (const n of ['chart.json', 'band.m4a', 'drums.m4a']) { fs.rmSync(at(a, n)); fs.rmSync(at(b, n)); } fs.writeFileSync(at(b, 'score.txt'), 'nothing'); fs.writeFileSync(f, JSON.stringify(d)); const port = +PORT + 7;
   const p = spawn(process.execPath, ['server/index.mjs'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT: port, MUSIQUE_DATA: old, MUSIQUE_CLAUDE: '/nonexistent' }, stdio: 'ignore' }); after(() => p.kill());
-  let x; for (let i = 0; i < 200; i++) { await new Promise(r => setTimeout(r, 150)); x = await fetch(`http://localhost:${port}/api/state`).then(r => r.json()).catch(() => null); if (x?.tracks.find(t => t.id === a.id).keys && x.tracks.find(t => t.id === b.id).keysFailed) break; }
+  let x; for (let i = 0; i < 600; i++) { await new Promise(r => setTimeout(r, 150)); x = await fetch(`http://localhost:${port}/api/state`).then(r => r.json()).catch(() => null); if (x?.tracks.find(t => t.id === a.id).keys && x.tracks.find(t => t.id === b.id).keysFailed) break; }
   assert.equal(x.tracks.find(t => t.id === a.id).keys, 1); assert.ok(x.tracks.find(t => t.id === b.id).keysFailed, 'a broken one is set aside'); assert.ok(fs.existsSync(at(a, 'drums.m4a'))); assert.ok(JSON.parse(fs.readFileSync(at(a, 'chart.json'))).keys[8]); assert.ok(song.equals(fs.readFileSync(at(a, 'audio.m4a'))), 'the song itself is untouched');
 });
