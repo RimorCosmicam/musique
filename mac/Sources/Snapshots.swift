@@ -11,7 +11,26 @@ import SwiftUI
         wait("the app starts its engine and reads the library", 20) { e.lib != nil && e.ready.count > 1 }
         p.cue(e.ready[0].id, at: 0); let first = p.id; p.toggle(); wait("a track plays", 5) { p.playing && p.time > 0.4 }
         p.seek(p.length - 1); wait("the next one follows by itself", 6) { p.id != first && p.playing && p.time > 0.4 }
-        p.toggle(); let at = p.time; RunLoop.main.run(until: Date().addingTimeInterval(0.4)); print(!p.playing && abs(p.time - at) < 0.05 ? "ok   pause holds its place" : "FAIL pause"); e.stop(); exit(0)
+        p.toggle(); let at = p.time; RunLoop.main.run(until: Date().addingTimeInterval(0.4)); print(!p.playing && abs(p.time - at) < 0.05 ? "ok   pause holds its place" : "FAIL pause")
+        // Real mouse events, sent to the whole window. It's transparent, off screen and never takes focus.
+        final class Hidden: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
+        let host = NSHostingView(rootView: RootView().wired()), win = Hidden(contentRect: NSRect(x: -6000, y: -6000, width: 1200, height: 800), styleMask: [.borderless], backing: .buffered, defer: false); win.contentView = host; win.isReleasedWhenClosed = false; win.alphaValue = 0; win.orderBack(nil)
+        func rest(_ s: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func mouse(_ xs: [CGFloat], y: CGFloat, held: () -> Void = {}) {
+            func send(_ k: NSEvent.EventType, _ x: CGFloat) { win.sendEvent(NSEvent.mouseEvent(with: k, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); rest(0.06) }
+            send(.leftMouseDown, xs[0]); xs.dropFirst().forEach { send(.leftMouseDragged, $0) }; held(); send(.leftMouseUp, xs.last!); rest()
+        }
+        func check(_ what: String, _ good: Bool) { print(good ? "ok  " : "FAIL", what, String(format: "(%.1f of %.0f s)", p.time, p.length)) }
+        p.seek(5); rest(1); let bar: CGFloat = 32
+        mouse([97], y: 42); check("the play button answers the mouse", p.playing); if p.playing { p.toggle() }; p.seek(5); rest(0.4)
+        mouse([545], y: bar); check("clicking the bar jumps", abs(p.time / p.length - 0.5) < 0.12)
+        let mid = p.time; mouse([545, 600, 700, 750], y: bar) { check("the music waits while dragging the bar", abs(p.time - mid) < 0.05) }; check("dragging the bar seeks", abs(p.time / p.length - 0.85) < 0.12)
+        m.nav.now = true; p.seek(40); rest(1.2)
+        mouse([900, 850, 800, 700], y: 500); check("pulling the notes left goes forward", p.time > 41 && p.time < 44)
+        p.seek(40); rest(0.6); mouse([600, 700, 800], y: 500); check("pulling them right goes back", p.time > 36 && p.time < 39)
+        p.seek(40); rest(0.6); mouse([900], y: 500); check("clicking a note goes to it", p.time > 42 && p.time < 46)
+        p.toggle(); rest(0.5); p.seek(40); rest(0.3); mouse([545, 600, 650], y: bar); check("seeking while playing keeps playing", p.playing && abs(p.time / p.length - 0.68) < 0.12)
+        e.stop(); exit(0)
     }
     static func run(_ dir: String) {
         let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
@@ -44,6 +63,9 @@ import SwiftUI
         new("on8-questions") { $0.auth.installed = true; $0.auth.signedIn = true; $0.pending = Pending(id: "a", kind: "genres", request: "", questions: qs) }
         var t = l; t.pending = Pending(id: "b", kind: "talk", request: "", questions: qs); t.chat = [ChatLine(who: "you", text: "Something for a night drive", did: nil, at: 1), ChatLine(who: "claude", text: "Love it. Three things first.", did: nil, at: 2)]
         m.engine.set(t); m.nav.side = .talk; shot("talk-questions", 1200, 800, dark: false, RootView()); m.nav.side = nil; m.engine.set(l)
+        m.nav.page = .play; m.nav.now = false; m.nav.band = l.albums.last?.artist; shot("band", 1200, 800, dark: true, RootView()); m.nav.band = l.albums.first?.artist; shot("band-light", 820, 700, dark: false, RootView())
+        m.nav.making = .choose; shot("new-album", 1200, 800, dark: false, RootView()); m.nav.making = .asking(l.albums.last?.artist); shot("new-album-wait", 1200, 800, dark: true, RootView())
+        var w = l; w.pending = Pending(id: "c", kind: "album", request: "", artist: l.albums.last?.artist, questions: qs); m.engine.set(w); shot("new-album-questions", 1200, 800, dark: true, RootView()); m.nav.making = nil; m.nav.band = nil; m.engine.set(l)
         var c = l; c.auth.account = "console"; c.spent = 1.84; m.engine.set(c); shot("settings-console", 520, 620, dark: false, SettingsView()); m.engine.set(l)
         shot("writing", 820, 560, dark: false, RootView())
         exit(0)

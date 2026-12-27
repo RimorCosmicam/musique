@@ -2,6 +2,15 @@ import AVFoundation
 import AppKit
 import MediaPlayer
 
+/// Where a drag on a timeline is pointing. The music carries on until the drag ends, then jumps there.
+@MainActor final class Scrub: ObservableObject {
+    @Published private(set) var at: Double?
+    private var track: String?
+    func move(_ p: Player, to t: Double) { if at == nil { guard track == nil else { return }; track = p.id }; if track == p.id { at = max(0, min(p.length - 0.2, t)) } else { at = nil } }
+    func end(_ p: Player) { if let at, track == p.id { p.seek(at) }; cancel() }
+    func cancel() { if at != nil { at = nil }; track = nil }
+}
+
 /// Plays finished tracks from disk, keeps the queue, and answers media keys and Control Center.
 @MainActor final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var queue: [String] = []
@@ -11,7 +20,7 @@ import MediaPlayer
     @Published var shuffle = UserDefaults.standard.bool(forKey: "shuffle") { didSet { UserDefaults.standard.set(shuffle, forKey: "shuffle"); if shuffle, index + 1 < queue.count { queue[(index + 1)...].shuffle() } } }
     @Published var volume = UserDefaults.standard.object(forKey: "volume") as? Double ?? 0.85 { didSet { audio?.volume = Float(volume * volume); UserDefaults.standard.set(volume, forKey: "volume") } }
     private var audio: AVAudioPlayer?, upcoming: (String, AVAudioPlayer)?, mix = false, counted = true, timer: Timer?
-    let engine: Engine
+    let engine: Engine, scrub = Scrub()
     private var level: Float { Snapshots.testing ? 0 : Float(volume * volume) }
 
     init(_ e: Engine) { engine = e; super.init(); e.onReady = { [weak self] in if self?.mix == true { self?.extend() } } }

@@ -8,13 +8,15 @@ enum Side { case talk, next }
     @Published var album: String?
     @Published var list: String?
     @Published var side: Side?
+    @Published var band: String?
+    @Published var making: Making?
     @Published var now = false
     @Published var code = false
     @Published var search = ""
     @Published var regenre = false
     @Published var account = false
     @Published var draft = ""
-    func show(album id: String) { withAnimation(.snappy) { now = false; page = .collection; songs = false; album = id } }
+    func show(album id: String) { withAnimation(.snappy) { now = false; band = nil; making = nil; page = .collection; songs = false; album = id } }
     func rework() { side = .talk; draft = "Change this track: " }
 }
 
@@ -41,7 +43,8 @@ struct RootView: View {
             TransportBar()
         }.ignoresSafeArea(edges: .top)
     }
-    @ViewBuilder var page: some View { switch nav.page { case .play: PlayPage(); case .collection: CollectionPage(); case .playlists: PlaylistsPage() } }
+    @ViewBuilder var page: some View { if nav.making != nil { NewAlbumPage(making: nav.making) } else if let b = engine.band(nav.band) { BandPage(band: b).id(b.id) } else { tabs } }
+    @ViewBuilder var tabs: some View { switch nav.page { case .play: PlayPage(); case .collection: CollectionPage(); case .playlists: PlaylistsPage() } }
 }
 
 struct Header: View {
@@ -50,7 +53,7 @@ struct Header: View {
     func row(_ size: CGFloat) -> some View {
         HStack(alignment: .lastTextBaseline, spacing: size * 0.42) {
             ForEach(Page.allCases, id: \.self) { p in
-                Button { withAnimation(.snappy) { nav.page = p; nav.list = nil } } label: { Text(p.rawValue).font(.ui(size, .thin)).tracking(-size * 0.035).fixedSize() }
+                Button { withAnimation(.snappy) { nav.page = p; nav.list = nil; nav.band = nil; nav.making = nil } } label: { Text(p.rawValue).font(.ui(size, .thin)).tracking(-size * 0.035).fixedSize() }
                     .buttonStyle(Plain(hover: .ink)).foregroundStyle(nav.page == p ? Color.ink : Color.faint).accessibilityAddTraits(nav.page == p ? .isSelected : [])
             }
             Spacer(minLength: 10)
@@ -58,7 +61,7 @@ struct Header: View {
             SettingsLink { Gauge5(lib: engine.lib) }.buttonStyle(Plain(hover: .ink)).foregroundStyle(Color.soft)
         }
         .padding(.horizontal, 36).padding(.bottom, 10)
-        .onChange(of: nav.search) { if !nav.search.isEmpty { nav.page = .collection } }
+        .onChange(of: nav.search) { if !nav.search.isEmpty { nav.page = .collection; nav.band = nil; nav.making = nil } }
         .frame(height: 106, alignment: .bottom).background { Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
     }
 }
@@ -99,7 +102,7 @@ struct TrackMenu: View {
             Button("Ask for Changes…") { if player.id != track.id { player.play([track.id]) }; nav.rework() }; Divider()
             Menu("Add to Playlist") { ForEach(engine.lib?.playlists ?? []) { p in Button(p.name) { engine.add(track.id, to: p.id) } }; Divider(); Button("New Playlist") { engine.add(track.id, to: nil) } }
             if let list, list.by != "smart" { Button("Remove from This Playlist") { engine.send("playlist", ["id": list.id, "drop": track.id]) } }
-            Button("Go to Album") { nav.show(album: track.albumId) }; Button("Save a Copy…") { save() }
+            Button("Go to Album") { nav.show(album: track.albumId) }; if let a = engine.album(of: track) { Button("Go to \(a.artist)") { nav.show(band: a.artist) } }; Button("Save a Copy…") { save() }
         } else { Button("Write This Next") { engine.write(track) } }
     }
     func save() {

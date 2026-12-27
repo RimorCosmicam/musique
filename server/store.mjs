@@ -2,7 +2,7 @@ import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node
 export const DATA = process.env.MUSIQUE_DATA || path.join(os.homedir(), 'Library/Application Support/Musique');
 const FILE = path.join(DATA, 'library.json');
 for (const d of ['tracks', 'covers']) fs.mkdirSync(path.join(DATA, d), { recursive: true });
-const blank = { settings: { genres: [], onboarded: false, model: 'opus', ahead: 8, cap: .8, budget: 5, paused: false }, taste: '', usage: null, albums: [], tracks: [], playlists: [], chat: [], pending: null };
+const blank = { settings: { genres: [], onboarded: false, model: 'opus', ahead: 8, cap: .8, budget: 5, paused: false }, taste: '', usage: null, albums: [], tracks: [], playlists: [], chat: [], pending: null, asks: [] };
 let saved = {}; if (fs.existsSync(FILE)) saved = JSON.parse(fs.readFileSync(FILE, 'utf8'));
 export const db = { ...blank, ...saved, settings: { ...blank.settings, ...saved.settings } };
 for (const t of db.tracks) if (t.status === 'writing') t.status = 'planned';

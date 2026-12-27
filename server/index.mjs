@@ -1,5 +1,5 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
-import { db, changed, flush, onChange, track, album, dir, cover, id } from './store.mjs'; import { live, pump, setEmit, why, want, talk, interview, answer, stopAll, usedNow, spentToday } from './engine.mjs';
+import { db, changed, flush, onChange, track, album, dir, cover, id } from './store.mjs'; import { live, pump, setEmit, why, want, talk, interview, newAlbum, answer, stopAll, usedNow, spentToday } from './engine.mjs';
 import { SHARED, authStatus, login, cancelLogin, install } from './claude.mjs'; import { GENRES } from './genres.mjs';
 const PORT = +(process.env.PORT || 4747);
 const TYPES = { svg: 'image/svg+xml', json: 'application/json', m4a: 'audio/mp4', txt: 'text/plain; charset=utf-8' };
@@ -33,6 +33,7 @@ const post = {
   async auth() { await checkAuth(); return live.auth; },
   async genres({ genres }) { const g = [...new Set(genres)].filter(x => GENRES.some(y => y.name === x)); if (g.length !== 5) throw new Error('Pick five genres'); if (!live.step) await interview(g); },
   async answer({ answers }) { if (Array.isArray(answers) && !live.step) await answer(answers); },
+  async album({ artist }) { await newAlbum(artist ? String(artist) : null); },
   unask() { db.pending = null; },
   settings(b) { const s = db.settings; if (['opus', 'sonnet', 'haiku'].includes(b.model)) s.model = b.model; if (b.cap >= .1 && b.cap <= 1) s.cap = +b.cap; if (b.budget >= .5 && b.budget <= 100) s.budget = +b.budget; if (b.ahead >= 2 && b.ahead <= 20) s.ahead = Math.round(b.ahead); if (typeof b.paused === 'boolean') { s.paused = b.paused; if (b.paused) stopAll(); } if (typeof b.taste === 'string') db.taste = b.taste.slice(0, 900); },
   rate({ id, rating }) { const t = track(id); if (t && [-1, 0, 1].includes(rating)) t.rating = rating; },

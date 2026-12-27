@@ -13,7 +13,7 @@ struct PlayPage: View {
                             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(.heat).foregroundStyle(.white).saturation(any ? 1 : 0.15)
                     }.buttonStyle(Plain(hover: nil)).disabled(!any).layoutValue(key: Span.self, value: CGSize(width: 2, height: 2))
                     ForEach(jobs.all) { WorkTile(job: $0).layoutValue(key: Span.self, value: CGSize(width: 2, height: 1)) }
-                    ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in AlbumTile(album: a).layoutValue(key: Span.self, value: i == 0 || i == 5 ? CGSize(width: 2, height: 2) : CGSize(width: 1, height: 1)) }
+                    ForEach(Array(albums.enumerated()), id: \.element.id) { i, a in AlbumTile(album: a).layoutValue(key: Span.self, value: i == 0 || i == 5 ? CGSize(width: 2, height: 2) : CGSize(width: 1, height: 1)); if i == 0 { NewAlbumTile().layoutValue(key: Span.self, value: CGSize(width: 1, height: 1)) } }
                 }
                 if let l = engine.lib?.playlists, !l.isEmpty { Text("playlists").font(.ui(27, .light)).padding(.top, 34).padding(.bottom, 12); ListGrid(lists: Array(l.prefix(6))) }
                 if !loved.isEmpty { Text("loved").font(.ui(27, .light)).padding(.top, 34).padding(.bottom, 12); ForEach(Array(loved.enumerated()), id: \.element.id) { i, t in SongRow(track: t, number: i + 1, from: loved.map(\.id)) } }
@@ -31,7 +31,7 @@ struct WorkTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.overlay(alignment: .bottomLeading) { Text(job.code).font(.system(size: 10, design: .monospaced)).lineSpacing(3).foregroundStyle(Color(hex: "#ff9ec1")).fixedSize() }.clipped().mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center))
-            Text(engine.track(job.trackId)?.title ?? (job.kind == "album" ? job.genre ?? job.brief ?? "a new album" : "playlists")).font(.ui(15, .medium)).lineLimit(1).padding(.top, 8)
+            Text(engine.track(job.trackId)?.title ?? (job.kind == "album" ? job.artist ?? job.genre ?? "a new band" : "playlists")).font(.ui(15, .medium)).lineLimit(1).padding(.top, 8)
             Text(job.progress).font(.ui(13)).monospacedDigit().foregroundStyle(Color(hex: "#b5a9ba"))
             GeometryReader { g in Rectangle().fill(.heat).frame(width: g.size.width * 0.35).offset(x: on ? g.size.width * 0.65 : 0) }.frame(height: 3).background(Color(hex: "#3f3444")).padding(.top, 8)
         }.padding(12).background(Color(hex: "#261e29")).foregroundStyle(Color(hex: "#f4eff5")).onAppear { if !still { withAnimation(.easeInOut(duration: 1.6).repeatForever()) { on = true } } }.accessibilityElement(children: .combine)
@@ -83,7 +83,7 @@ struct AlbumsView: View {
         let s = engine.songs(a.id), n = s.filter(\.ready).count, open = nav.album == a.id
         return Button { withAnimation(.snappy) { nav.album = open ? nil : a.id } } label: {
             VStack(alignment: .leading, spacing: 1) { Cover(id: a.id).overlay { Rectangle().strokeBorder(Color.hot, lineWidth: open ? 4 : 0) }.padding(.bottom, 6); Text(a.title).font(.ui(15, .medium)).lineLimit(1); Text(a.artist).font(.ui(13)).foregroundStyle(Color.soft).lineLimit(1); Text(n == s.count ? a.genre : "\(n) of \(s.count) written").font(.ui(13)).foregroundStyle(Color.soft) }.frame(maxWidth: .infinity, alignment: .leading)
-        }.buttonStyle(Plain(hover: nil)).accessibilityLabel("\(a.title) by \(a.artist), \(n) of \(s.count) written")
+        }.buttonStyle(Plain(hover: nil)).accessibilityLabel("\(a.title) by \(a.artist), \(n) of \(s.count) written").contextMenu { Button("Go to \(a.artist)") { nav.show(band: a.artist) }; Button("New Album by \(a.artist)") { nav.newAlbum(by: a.artist, engine) } }
     }
 }
 /// Opens under its row in the sleeve's own colours, the way iTunes 11 did.
@@ -93,7 +93,7 @@ struct AlbumPanel: View {
         let t = Tint(album), songs = engine.songs(album.id)
         HStack(alignment: .top, spacing: 40) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(album.title).font(.ui(42, .light)).tracking(-1.2); Text(album.artist).font(.ui(18)).padding(.top, 4); Text(album.about).padding(.top, 8).frame(maxWidth: 520, alignment: .leading)
+                Text(album.title).font(.ui(42, .light)).tracking(-1.2); Button { nav.show(band: album.artist) } label: { Text(album.artist).font(.ui(18)).underline() }.buttonStyle(Plain(hover: nil)).help("More by \(album.artist)").padding(.top, 4); Text(album.about).padding(.top, 8).frame(maxWidth: 520, alignment: .leading)
                 HStack(spacing: 18) { Button("Play") { player.play(songs.map(\.id)) }; Button("More Like This") { nav.side = .talk; engine.send("talk", ["message": "Make another album in the spirit of \"\(album.title)\" by \(album.artist)"]) } }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold)).padding(.vertical, 14)
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in SongRow(track: s, number: i + 1, from: songs.map(\.id)) }
             }

@@ -1,16 +1,42 @@
 import SwiftUI
 
+/// Takes the mouse for a timeline. Drags move the shared scrub point, so the bar, the notes and the clock all follow the hand.
+struct MouseTrack: NSViewRepresentable {
+    let player: Player; var cursor = NSCursor.pointingHand
+    /// Where the press began, where the mouse is now, the width, and the time when it was pressed.
+    let time: (_ from: CGFloat, _ x: CGFloat, _ width: CGFloat, _ start: Double) -> Double
+    func makeNSView(context: Context) -> Pad { Pad() }
+    func updateNSView(_ v: Pad, context: Context) { v.track = self }
+    final class Pad: NSView {
+        var track: MouseTrack?; private var from: CGFloat?, start = 0.0
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { if let c = track?.cursor { addCursorRect(bounds, cursor: c) } }
+        private func move(_ e: NSEvent) { guard let t = track, let from else { return }; t.player.scrub.move(t.player, to: t.time(from, convert(e.locationInWindow, from: nil).x, max(1, bounds.width), start)) }
+        override func mouseDown(with e: NSEvent) { guard let t = track else { return }; from = convert(e.locationInWindow, from: nil).x; start = t.player.time; t.player.scrub.cancel(); if t.cursor == .openHand { NSCursor.closedHand.push() } else { move(e) } }
+        override func mouseDragged(with e: NSEvent) { move(e) }
+        override func mouseUp(with e: NSEvent) { guard from != nil, let t = track else { return }; move(e); done(); t.player.scrub.end(t.player) }
+        private func done() { if from != nil, track?.cursor == .openHand { NSCursor.pop() }; from = nil }
+        override func viewWillMove(toWindow w: NSWindow?) { if w == nil, from != nil { done(); track?.player.scrub.cancel() } }
+    }
+}
 struct Scrubber: View {
-    @EnvironmentObject var player: Player; @State private var drag: Double?
+    @EnvironmentObject var player: Player
+    var body: some View { ScrubBar(scrub: player.scrub) }
+}
+struct ScrubBar: View {
+    @EnvironmentObject var player: Player; @ObservedObject var scrub: Scrub; @State private var over = false
     var body: some View {
         TimelineView(.periodic(from: .now, by: player.playing ? 0.25 : 3600)) { _ in
-            let len = max(1, player.length), t = drag ?? player.time
-            VStack(spacing: 3) {
+            let len = max(1, player.length), t = scrub.at ?? player.time, live = over || scrub.at != nil
+            VStack(spacing: 0) {
                 HStack(spacing: 6) { Label2(); Spacer(minLength: 8); Text("\(clock(t)) / \(clock(len))").monospacedDigit().foregroundStyle(Color.soft).fixedSize() }
                 GeometryReader { g in
                     ZStack(alignment: .leading) { Rectangle().fill(Color.rule); Rectangle().fill(.heat).frame(width: g.size.width * min(1, t / len)); ForEach(Array((player.timeline?.sections ?? []).dropFirst().enumerated()), id: \.offset) { _, s in Rectangle().fill(Color.paper).frame(width: 2).offset(x: g.size.width * s.t / len) } }
-                        .frame(height: 5).frame(maxHeight: .infinity).contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { drag = max(0, min(1, $0.location.x / g.size.width)) * len }.onEnded { _ in if let d = drag { player.seek(d) }; drag = nil })
-                }.frame(height: 16)
+                        .frame(height: live ? 9 : 5)
+                        .overlay(alignment: .leading) { if live { Rectangle().fill(Color.ink).frame(width: 4, height: 19).offset(x: g.size.width * min(1, t / len) - 2) } }
+                        .frame(maxHeight: .infinity).overlay { MouseTrack(player: player) { _, x, w, _ in x / w * len } }.onHover { over = $0 }
+                }.frame(height: 24).animation(.snappy(duration: 0.12), value: live)
             }
             .accessibilityElement(children: .ignore).accessibilityLabel("Position").accessibilityValue("\(clock(t)) of \(clock(len))").accessibilityAdjustableAction { player.seek(player.time + ($0 == .increment ? 10 : -10)) }
         }
@@ -56,7 +82,7 @@ struct NowPlaying: View {
                 HStack(alignment: .top, spacing: 44) {
                     VStack(alignment: .leading, spacing: 8) {
                         Cover(id: album.id).frame(width: side).shadow(color: .black.opacity(0.3), radius: 20, y: 10).padding(.bottom, 6)
-                        VStack(alignment: .leading, spacing: 1) { Text(album.title).font(.ui(14, .bold)); Text(album.artist) }; if let a = track.about { Text(a).lineLimit(4) }
+                        VStack(alignment: .leading, spacing: 1) { Text(album.title).font(.ui(14, .bold)); Button { nav.show(band: album.artist) } label: { Text(album.artist).underline() }.buttonStyle(Plain(hover: nil)) }; if let a = track.about { Text(a).lineLimit(4) }
                         Text([track.key, track.bpm.map { "\(Int($0)) bpm" }, track.meter].compactMap { $0 }.joined(separator: ", ") + "\n" + (track.instruments + (track.drums == true ? ["drums"] : [])).joined(separator: ", ")).lineLimit(4)
                         Button(nav.code ? "See the notes" : "See the code") { nav.code.toggle() }.buttonStyle(Plain(hover: nil)).font(.ui(14, .bold))
                     }.font(.ui(14)).frame(width: side, alignment: .leading)
@@ -71,12 +97,21 @@ struct NowPlaying: View {
 /// The visualiser is the score itself: every note Claude wrote, crossing a playhead as it sounds.
 struct ScoreView: View {
     @EnvironmentObject var player: Player; let tint: Tint
+    var body: some View { ScoreRoll(scrub: player.scrub, tint: tint) }
+}
+struct ScoreRoll: View {
+    @EnvironmentObject var player: Player; @ObservedObject var scrub: Scrub; let tint: Tint
+    static func scale(_ w: CGFloat) -> (px: CGFloat, head: CGFloat) { (max(60, w / 9), w * 0.3) }
     var body: some View {
-        TimelineView(.animation(paused: !player.playing)) { _ in Canvas { c, s in if let tl = player.timeline { draw(&c, s, tl, player.time) } } }.accessibilityLabel("The notes as they play")
+        Group {
+            TimelineView(.animation(paused: !player.playing)) { _ in Canvas { c, s in if let tl = player.timeline { draw(&c, s, tl, scrub.at ?? player.time) } } }
+                // Pull the score along by hand, or click a note to hear it next.
+                .overlay { MouseTrack(player: player, cursor: .openHand) { from, x, w, start in let (px, head) = Self.scale(w); return scrub.at == nil && abs(x - from) < 3 ? player.time + (x - head) / px : start - (x - from) / px } }
+        }.accessibilityElement(children: .ignore).accessibilityLabel("The notes as they play")
     }
     func draw(_ c: inout GraphicsContext, _ size: CGSize, _ tl: Timeline, _ t: Double) {
         let mel = tl.tracks.filter { !$0.drum }, drums = tl.tracks.filter(\.drum), pitches = mel.lazy.flatMap(\.notes).compactMap { $0[2] }, lo = (pitches.min() ?? 40) - 1, hi = (pitches.max() ?? 80) + 1
-        let dh = drums.isEmpty ? 0 : min(size.height * 0.24, CGFloat(drums.count) * 13), top: CGFloat = 26, unit = (size.height - dh - top - 14) / (hi - lo + 1), px = max(60, size.width / 9), head = size.width * 0.3, from = t - head / px, to = t + (size.width - head) / px
+        let dh = drums.isEmpty ? 0 : min(size.height * 0.24, CGFloat(drums.count) * 13), top: CGFloat = 26, unit = (size.height - dh - top - 14) / (hi - lo + 1), (px, head) = Self.scale(size.width), from = t - head / px, to = t + (size.width - head) / px
         for (i, k) in mel.enumerated() { let col = tint.marks[i % tint.marks.count]
             for n in k.notes { guard let s = n[0], let d = n[1], let p = n[2], let v = n[3] else { continue }; if s > to { break }; if s + d < from { continue }
                 let on = t >= s && t < s + d, h = max(3, min(13, unit * 0.85)) * (on ? 1.5 : 1); c.fill(Path(CGRect(x: head + (s - t) * px, y: top + (hi - p) * unit - h / 2, width: max(3, d * px - 2), height: h)), with: .color(col.opacity(on ? 1 : s > t ? 0.25 + v * 0.5 : 0.3))) } }

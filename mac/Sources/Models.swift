@@ -7,11 +7,11 @@ struct Track: Codable, Identifiable, Hashable {
     var fresh: Bool { ready && plays == 0 && skips == 0 && rating != -1 }
     var instruments: [String] { (insts ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }
 }
-struct Album: Codable, Identifiable, Hashable { var id: String, title: String, artist: String, genre: String, about: String, palette: [String], at: Double }
+struct Album: Codable, Identifiable, Hashable { var id: String, title: String, artist: String, genre: String, about: String, palette: [String], at: Double, band: String? }
 struct Playlist: Codable, Identifiable, Hashable { var id: String, by: String, name: String, about: String, tracks: [String] }
 struct ChatLine: Codable, Hashable { var who: String, text: String, did: String?, at: Double }
 struct Job: Codable, Identifiable, Hashable {
-    var id: String, kind: String, genre: String?, brief: String?, stage: String, trackId: String?, notes: Int, code: String
+    var id: String, kind: String, genre: String?, brief: String?, artist: String? = nil, stage: String, trackId: String?, notes: Int, code: String
     var progress: String {
         stage == "recording" ? "recording the instruments" : kind == "album" ? "planning the album and its sleeve" : kind == "playlists" ? "choosing playlists" : notes > 0 ? "\(notes) notes so far" : "thinking it through"
     }
@@ -19,7 +19,7 @@ struct Job: Codable, Identifiable, Hashable {
 struct Usage: Codable { struct W: Codable { var used: Double, resetsAt: Double }; var five: W?, week: W?, now: Double? }
 struct Prefs: Codable { var genres: [String], onboarded: Bool, model: String, ahead: Int, cap: Double, budget: Double, paused: Bool }
 struct Auth: Codable { var installed: Bool, signedIn: Bool, account: String?, plan: String?, step: String?, problem: String, plans: Bool }
-struct Pending: Codable, Equatable { struct Q: Codable, Equatable { var q: String, options: [String] }; var id: String, kind: String, request: String, questions: [Q] }
+struct Pending: Codable, Equatable { struct Q: Codable, Equatable { var q: String, options: [String] }; var id: String, kind: String, request: String, artist: String? = nil, questions: [Q] }
 struct Genre: Codable, Identifiable, Hashable { var name: String, about: String; var id: String { name } }
 struct Library: Codable {
     var settings: Prefs, taste: String, usage: Usage?, albums: [Album], tracks: [Track], playlists: [Playlist], chat: [ChatLine], pending: Pending?, auth: Auth, spent: Double, why: String?, until: Double, note: String, jobs: [Job], genres: [Genre]

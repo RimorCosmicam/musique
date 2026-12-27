@@ -1,7 +1,7 @@
 // Keeps the library ahead of the listener: plans albums, writes tracks, renders them, curates playlists.
 import fs from 'node:fs'; import path from 'node:path'; import { Worker } from 'node:worker_threads';
 import { db, changed, id, track, album, dir, cover } from './store.mjs';
-import { ask, LimitError } from './claude.mjs'; import { COMPOSER, PLANNER, TALK, CURATOR, INTERVIEW, NOTES } from './prompts.mjs';
+import { ask, LimitError } from './claude.mjs'; import { COMPOSER, PLANNER, TALK, CURATOR, INTERVIEW, ALBUM_TALK, NOTES } from './prompts.mjs';
 import { parseScore, countNotes } from './score.mjs'; import { GENRES } from './genres.mjs';
 
 export const live = { listeners: 0, jobs: {}, pausedUntil: 0, note: '', auth: { installed: true, signedIn: false, account: null, plan: null }, step: null, problem: '' };
@@ -34,13 +34,19 @@ function plainCover(a) { const [b, c, d] = a.palette; const words = a.title.spli
 const jsonIn = s => { const a = s.indexOf('{'), b = s.lastIndexOf('}'); return JSON.parse(s.slice(a, b + 1)); };
 const str = (v, n) => String(v ?? '').trim().slice(0, n);
 
-async function planAlbum(job, { genre, brief }) {
-  const known = GENRES.find(g => g.name === genre), about = known?.how || known?.about; const recent = db.albums.slice(-14).map(a => `"${a.title}" by ${a.artist}, ${a.genre}, background ${a.palette[0]}`);
-  const prompt = [genre ? `Plan an album. Genre: ${genre}${about ? ` (${about})` : ''}.` : 'Plan an album.', brief && `The listener asked for: ${brief}`, guidance(), recent.length && `Already in the library, so make this one clearly different in name, idea and sleeve: ${recent.join('; ')}.`].filter(Boolean).join('\n\n');
+/** Everything on record about one of the library's bands. */
+export const bandAlbums = name => db.albums.filter(a => a.artist === name).sort((a, b) => a.at - b.at);
+function bandFile(name) {
+  const own = bandAlbums(name), who = own.findLast(a => a.band)?.band;
+  return own.length ? `${name}${who ? `: ${who}` : ''}\n${own.map(a => `Album "${a.title}" (${a.genre}). ${a.about}\n${db.tracks.filter(t => t.albumId === a.id).map(t => `  "${t.title}"${t.key ? `, ${t.key}, ${t.bpm} bpm, ${(t.insts || []).join(' ')}` : ''}${t.rating === 1 ? ', loved' : t.rating === -1 ? ', disliked' : ''}. ${t.about || t.brief}`).join('\n')}`).join('\n')}` : '';
+}
+async function planAlbum(job, { genre, brief, artist }) {
+  const known = GENRES.find(g => g.name === genre), about = known?.how || known?.about; const own = artist ? bandAlbums(artist) : [], recent = db.albums.filter(a => a.artist !== artist).slice(-14).map(a => `"${a.title}" by ${a.artist}, ${a.genre}, background ${a.palette[0]}`);
+  const prompt = [genre ? `Plan an album. Genre: ${genre}${about ? ` (${about})` : ''}.` : 'Plan an album.', own.length && `This is the next record by a band already in the library. Keep the name exactly "${artist}". A listener should know them within ten seconds: same line-up at the core, same habits, same sense of humour. Give them a new subject, new hooks and one thing they haven't tried.\n${bandFile(artist)}\n\nTheir last sleeve is below. Design the new one as its sibling, by the same hand: the same tradition, lettering and way of using shapes, with a different subject, composition and background colour.\n${fs.readFileSync(cover(own.at(-1).id), 'utf8').slice(0, 6000)}`, !own.length && brief && !genre && 'This is a new band, unlike the others in the library. Pick one genre, from the listener\'s list unless their request points elsewhere, and name it plainly.', brief && `The listener asked for: ${brief}`, guidance(), recent.length && `Already in the library, so make this one clearly different in name, idea and sleeve: ${recent.join('; ')}.`].filter(Boolean).join('\n\n');
   const r = await ask({ system: PLANNER, prompt, model: db.settings.model, effort: 'medium', onUsage, onCost, signal: job.ctl.signal });
   const j = jsonIn(/<album>([\s\S]*?)<\/album>/.exec(r.text)?.[1] || ''); if (!j.title || !Array.isArray(j.tracks) || !j.tracks.length) throw new Error('The album plan came back incomplete');
   const hex = (j.palette || []).filter(c => /^#[\da-f]{6}$/i.test(c)); while (hex.length < 3) hex.push(['#20242c', '#e9e4da', '#e2552b'][hex.length]);
-  const a = { id: id(), title: str(j.title, 80), artist: str(j.artist, 60), genre: genre || str(j.genre, 30).toLowerCase(), about: str(j.about, 240), palette: hex.slice(0, 3), at: Date.now(), asked: brief || null };
+  const a = { id: id(), title: str(j.title, 80), artist: own.length ? artist : str(j.artist, 60), band: str(j.band, 400) || null, genre: genre || str(j.genre, 30).toLowerCase(), about: str(j.about, 240), palette: hex.slice(0, 3), at: Date.now(), asked: brief || null };
   fs.writeFileSync(cover(a.id), cleanSvg(/<cover>([\s\S]*?)<\/cover>/.exec(r.text)?.[1]) || plainCover(a));
   db.albums.push(a); j.tracks.slice(0, 8).forEach((t, n) => db.tracks.push({ id: id(), albumId: a.id, n: n + 1, title: str(t.title, 80), brief: str(t.brief, 600), status: 'planned', plays: 0, skips: 0, rating: 0, at: Date.now() }));
   if (brief) wanted.push(...db.tracks.filter(t => t.albumId === a.id).slice(0, 2).map(t => t.id)); changed(); return a;
@@ -49,7 +55,7 @@ const renderScore = (text, out) => new Promise((ok, no) => { const w = new Worke
 async function writeTrack(job, t) {
   const a = album(t.albumId), from = t.from && track(t.from); t.status = 'writing'; changed();
   const sibs = db.tracks.filter(s => s.albumId === a.id && s.key && s.id !== t.id).map(label), last = db.tracks.filter(s => s.status === 'ready').slice(-10).map(label);
-  let prompt = [from ? 'Rework this existing track. Keep its identity, change what is asked, and output the whole new score.' : 'Write this track.', `Album: "${a.title}" by ${a.artist}. ${a.about}`, `Genre: ${a.genre}${GENRES.find(g => g.name === a.genre)?.how ? `. ${GENRES.find(g => g.name === a.genre).how}` : ''}`, `Title: ${t.title}`, `Brief: ${t.brief}`, guidance(), !from && last.length && `Recent tracks, so find a different key, groove and hook: ${last.join('; ')}.`, sibs.length && `Already on this album: ${sibs.join('; ')}.`, from && `The existing score:\n${fs.readFileSync(path.join(dir(from.id), 'score.txt'), 'utf8')}`].filter(Boolean).join('\n\n');
+  let prompt = [from ? 'Rework this existing track. Keep its identity, change what is asked, and output the whole new score.' : 'Write this track.', `Album: "${a.title}" by ${a.artist}. ${a.about}`, a.band && `The band: ${a.band}`, bandAlbums(a.artist).length > 1 && `Their other tracks, so it sounds like the same band without repeating a tune: ${db.tracks.filter(s => s.key && s.albumId !== a.id && album(s.albumId)?.artist === a.artist).slice(-8).map(label).join('; ')}.`, `Genre: ${a.genre}${GENRES.find(g => g.name === a.genre)?.how ? `. ${GENRES.find(g => g.name === a.genre).how}` : ''}`, `Title: ${t.title}`, `Brief: ${t.brief}`, guidance(), !from && last.length && `Recent tracks, so find a different key, groove and hook: ${last.join('; ')}.`, sibs.length && `Already on this album: ${sibs.join('; ')}.`, from && `The existing score:\n${fs.readFileSync(path.join(dir(from.id), 'score.txt'), 'utf8')}`].filter(Boolean).join('\n\n');
   let sent = 0;
   const onText = text => { const now = Date.now(); if (now - sent < 350) return; sent = now; const s = parseScore(text, { partial: true }); job.view = { ...job.view, stage: 'writing', notes: countNotes(s), code: text.split('\n').slice(-9).join('\n').slice(-900) }; emit('job', job.view); };
   let text, score;
@@ -77,7 +83,8 @@ function nextGenre() { const by = g => db.tracks.filter(t => album(t.albumId)?.g
 export const why = () => { const s = db.settings; return !live.auth.signedIn ? 'signin' : !s.onboarded ? 'onboarding' : s.paused ? 'paused' : live.auth.account === 'console' && spentToday() >= s.budget ? 'budget' : live.pausedUntil > Date.now() ? 'limit' : weekSpent() ? 'week' : usedNow() >= s.cap ? 'cap' : backoff > Date.now() ? 'retry' : null; };
 function pick() {
   const jobs = Object.values(live.jobs), writing = jobs.filter(j => j.view.kind === 'track');
-  while (wanted.length) { const w = wanted[0]; if (w.album) { wanted.shift(); return ['album', w.album]; } const t = track(w); if (t?.status === 'planned') { wanted.shift(); return ['track', t]; } wanted.shift(); }
+  const next = db.asks.find(a => !live.jobs[a.id]); if (next) return ['album', next];
+  while (wanted.length) { const t = track(wanted[0]); if (t?.status === 'planned') { wanted.shift(); return ['track', t]; } wanted.shift(); }
   const missing = db.settings.genres.filter(g => !db.albums.some(a => a.genre === g) && !jobs.some(j => j.genre === g)); if (missing.length) return ['album', { genre: missing[0] }];
   const ready = db.tracks.filter(t => t.status === 'ready'), fresh = ready.filter(t => !t.plays && !t.skips && t.rating !== -1).length;
   if (ready.length >= 6 && ready.length - (db.curatedAt || 0) >= (db.curatedAt ? 10 : 6) && !jobs.some(j => j.view.kind === 'playlists')) return ['playlists'];
@@ -89,12 +96,12 @@ function pick() {
 export function pump() {
   if (!live.listeners || why()) return;
   while (Object.keys(live.jobs).length < WRITERS) {
-    const p = pick(); if (!p) return; const [kind, arg] = p, jid = kind === 'track' ? arg.id : id(), ctl = new AbortController();
-    const job = live.jobs[jid] = { ctl, genre: kind === 'album' ? arg.genre : null, view: { id: jid, kind, genre: arg?.genre, brief: arg?.brief, stage: kind === 'track' ? 'writing' : 'planning', trackId: kind === 'track' ? arg.id : null, notes: 0, code: '', at: Date.now() } };
+    const p = pick(); if (!p) return; const [kind, arg] = p, jid = arg?.id || id(), ctl = new AbortController();
+    const job = live.jobs[jid] = { ctl, genre: kind === 'album' ? arg.genre : null, view: { id: jid, kind, genre: arg?.genre, brief: arg?.brief, artist: arg?.artist, stage: kind === 'track' ? 'writing' : 'planning', trackId: kind === 'track' ? arg.id : null, notes: 0, code: '', at: Date.now() } };
     changed(); emit('job', job.view);
-    (kind === 'album' ? planAlbum(job, arg) : kind === 'track' ? writeTrack(job, arg) : curate(job)).then(() => { live.note = ''; }, e => {
+    (kind === 'album' ? planAlbum(job, arg) : kind === 'track' ? writeTrack(job, arg) : curate(job)).then(() => { live.note = ''; if (kind === 'album') db.asks = db.asks.filter(a => a !== arg); }, e => {
       if (kind === 'track') { if (e instanceof LimitError || ctl.signal.aborted) arg.status = 'planned'; else { arg.tries = (arg.tries || 0) + 1; arg.status = arg.tries > 1 ? 'failed' : 'planned'; arg.error = e.message; } }
-      if (kind === 'album' && arg.brief && e instanceof LimitError) wanted.unshift({ album: arg });
+      if (kind === 'album' && arg.id && !(e instanceof LimitError) && !ctl.signal.aborted && (arg.tries = (arg.tries || 0) + 1) > 2) db.asks = db.asks.filter(a => a !== arg);
       if (kind === 'playlists') db.curatedAt = db.tracks.filter(t => t.status === 'ready').length;
       if (e instanceof LimitError) live.pausedUntil = e.resetsAt || Date.now() + 9e5; else if (!ctl.signal.aborted) { live.note = e.message; backoff = Date.now() + 20000; console.error(kind, e.message); }
     }).finally(() => { delete live.jobs[jid]; emit('jobdone', { id: jid }); changed(); pump(); });
@@ -102,6 +109,8 @@ export function pump() {
 }
 setInterval(pump, 5000).unref();
 export function want(x) { wanted.unshift(x); pump(); }
+/** An album the listener asked for. It's kept until it has been planned, even if Musique quits first. */
+function askFor(a) { db.asks.push({ id: id(), ...a }); changed(); pump(); }
 export const stopAll = () => Object.values(live.jobs).forEach(j => j.ctl.abort());
 export function remake(t, brief) { const base = t.title.replace(/ \(take \d+\)$/, ''), n = db.tracks.filter(x => x.albumId === t.albumId && x.title.replace(/ \(take \d+\)$/, '') === base).length + 1; const x = { id: id(), albumId: t.albumId, n: t.n + .1 * (n - 1), title: `${base} (take ${n})`, brief: `${brief}. Original brief: ${t.brief}`, from: t.id, status: 'planned', plays: 0, skips: 0, rating: 0, at: Date.now() }; db.tracks.push(x); changed(); want(x.id); return x; }
 // Nothing the listener asks for is written before they've answered at least three questions about it.
@@ -114,8 +123,20 @@ export async function interview(genres) {
   try { if (why() === 'budget') throw new Error('budget'); list = jsonIn((await ask({ system: INTERVIEW, model: 'sonnet', effort: 'low', onUsage, onCost, timeout: 60000, prompt: `Their genres: ${genres.map(g => `${g} (${GENRES.find(x => x.name === g)?.about})`).join('; ')}.${db.taste ? `\nTaste notes so far: ${db.taste}` : ''}` })).text).questions; } catch (e) { console.error('interview', e.message); }
   db.pending = { id: id(), kind: 'genres', request: '', genres, questions: tidy(list) }; live.step = null; changed();
 }
+/** New Album: by one of the library's bands, or by a new one. Questions first, as always. */
+export async function newAlbum(artist) {
+  const own = artist ? bandAlbums(artist) : []; if (artist && !own.length) throw new Error("That band isn't in your library"); if (live.asking) return;
+  live.asking = true; db.pending = null; changed(); let list;
+  try {
+    if (why() === 'budget') throw new Error('budget');
+    const others = [...new Set(db.albums.map(a => a.artist))].map(n => `${n} (${bandAlbums(n).at(-1).genre})`).join(', ');
+    list = jsonIn((await ask({ system: ALBUM_TALK, model: 'sonnet', effort: 'low', onUsage, onCost, timeout: 60000, prompt: [own.length ? `They want a new album by this band:\n${bandFile(artist)}` : `They want an album by a new band. Bands they already have: ${others || 'none'}.`, guidance()].join('\n\n') })).text).questions;
+  } catch (e) { console.error('album questions', e.message); } finally { live.asking = false; }
+  db.pending = { id: id(), kind: 'album', request: '', artist: artist || null, questions: tidy(list) }; changed();
+}
 export async function answer(answers) {
   const p = db.pending; if (!p) return; const text = said(p, answers); if (p.kind === 'talk') return talk(text, p.now, true);
+  if (p.kind === 'album') { db.pending = null; askFor({ artist: p.artist, genre: p.artist ? bandAlbums(p.artist).at(-1)?.genre : undefined, brief: str(`${p.artist ? `A new album by ${p.artist}` : 'An album by a new band'}. Their answers:\n${text}`, 1600) }); return; }
   db.pending = null; db.settings.genres = p.genres; db.taste = str(`${db.taste ? db.taste + '\n' : ''}${text}`, 900); // good enough to start from; tidied below
   live.step = 'noting'; changed(); const raw = db.taste;
   try { const r = await ask({ system: NOTES, model: 'sonnet', effort: 'low', onUsage, onCost, timeout: 60000, prompt: `Genres: ${p.genres.join(', ')}\nNotes so far: ${raw}\nTheir answers:\n${text}` }); if (db.taste === raw) db.taste = str(r.text, 900) || raw; } catch (e) { console.error('notes', e.message); }
@@ -124,7 +145,7 @@ export async function answer(answers) {
 export async function talk(message, nowId, picked = false) {
   const open = db.pending?.kind === 'talk' ? db.pending : null, now = track(open?.now || nowId);
   db.chat.push({ who: 'you', text: picked ? message.split('\n').map(l => l.replace(/^.*?\? /, '')).join(', ') : message, at: Date.now() }); if (open) db.pending = null; changed();
-  const prompt = [`Conversation so far:\n${db.chat.slice(-9, -1).map(c => `${c.who === 'you' ? 'Listener' : 'You'}: ${c.text}`).join('\n') || '(none)'}`, `Current taste notes: ${db.taste || '(empty)'}`, guidance(), now ? `Playing now: ${now.id} ${label(now)}. ${now.about || ''}` : 'Nothing is playing.', `Library:\n${db.tracks.filter(t => t.status === 'ready').slice(-80).map(t => `${t.id} ${label(t)}${t.rating === 1 ? ' loved' : ''}`).join('\n')}`,
+  const prompt = [`Conversation so far:\n${db.chat.slice(-9, -1).map(c => `${c.who === 'you' ? 'Listener' : 'You'}: ${c.text}`).join('\n') || '(none)'}`, `Current taste notes: ${db.taste || '(empty)'}`, guidance(), now ? `Playing now: ${now.id} ${label(now)}. ${now.about || ''}` : 'Nothing is playing.', `Library:\n${db.tracks.filter(t => t.status === 'ready').slice(-80).map(t => `${t.id} ${label(t)}${t.rating === 1 ? ' loved' : ''}`).join('\n')}`, `Bands: ${[...new Set(db.albums.map(a => a.artist))].join(', ')}`,
     open && `They asked for: ${open.request}\nYou asked:\n${open.questions.map(q => `- ${q.q} (${q.options.join(' / ')})`).join('\n')}`, picked ? `Their answers, so now make it:\n${message}` : `Listener: ${message}`, open && !picked && 'If that answers your questions, even loosely, make it now. If they want something else instead, start over with new questions.'].filter(Boolean).join('\n\n');
   let did = null, j;
   try {
@@ -134,7 +155,7 @@ export async function talk(message, nowId, picked = false) {
     if (picked && !creates(j)) { const again = await go('\n\nThey have answered. Set make now.').catch(() => null); j = creates(again) ? again : { ...j, make: { kind: 'album', brief: open.request } }; }
     if (typeof j.taste === 'string') db.taste = str(j.taste, 900); const m = j.make;
     const brief = m && str(`${m.brief}${open ? `\nThey asked for: ${open.request}\nTheir answers: ${message}` : ''}`, 1600);
-    if (m?.kind === 'album') { want({ album: { brief } }); did = 'planning an album'; }
+    if (m?.kind === 'album') { const by = bandAlbums(m.band).at(-1); askFor({ brief, artist: by?.artist, genre: by?.genre }); did = 'planning an album'; }
     else if (m?.kind === 'remake' && now) { const x = remake(now, brief); did = `rewriting as ${x.title}`; }
     else if (m?.kind === 'playlist') { const ids = (m.tracks || []).filter(i => track(i)?.status === 'ready'); if (ids.length) { db.playlists.unshift({ id: id(), by: 'claude', keep: true, name: str(m.name, 50), about: str(m.about, 160), tracks: ids, at: Date.now() }); did = `made ${str(m.name, 50)}`; } }
     else if (Array.isArray(j.questions) && j.questions.length) db.pending = { id: id(), kind: 'talk', request: str(open && !picked ? `${open.request} ${message}` : message, 600), now: now?.id || null, questions: tidy(j.questions) };

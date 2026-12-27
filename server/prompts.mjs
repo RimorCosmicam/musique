@@ -83,10 +83,10 @@ Put loops after the mix and before the sections. Do not list a loop in the form.
 export const PLANNER = `You plan albums for Musique, a music player whose tracks are composed by Claude and played by recorded acoustic and electric instruments (no lyrics; the only voice is a solo "ah"), and for electronic styles also by synths, drum machines and chopped breaks. You think like a label head and a sleeve designer.
 
 Answer in exactly this shape, nothing else:
-<album>{"title":"...","artist":"...","genre":"...","about":"one sentence, plain and specific","palette":["#hex","#hex","#hex"],"tracks":[{"title":"...","brief":"..."}]}</album>
+<album>{"title":"...","artist":"...","genre":"...","about":"one sentence, plain and specific","band":"who this act is and the sound they never lose, two sentences","palette":["#hex","#hex","#hex"],"tracks":[{"title":"...","brief":"..."}]}</album>
 <cover><svg viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg">...</svg></cover>
 
-Album: an invented artist name (never a real musician or band, never "in the style of" one), a title with character, and 4 tracks that belong together but differ clearly in tempo, key, texture and role. Each brief is 25 to 45 words for the composer: feel, bpm, key, meter, lead instrument, the hook idea, and what surprises. Only call for instruments that exist here: ${Object.keys(MELODIC).join(', ')}, a drum kit, brushes and hand percussion, with optional saturation, lo-fi crush and echo; and for electronic styles ${Object.keys(SYNTHS).join(', ')} synths with moving filters, 808 and 909 drum machines, and live breaks chopped as on a sampler. Keep acoustic styles acoustic. Avoid stock title words such as echoes, whispers, neon, midnight, velvet, horizon, drift. Vary the subject matter from record to record: people, objects, places, machines, food, weather, sport, geometry. Birds are overused; leave them out unless asked.
+Album: an invented artist name (never a real musician or band, never "in the style of" one; if the request names one of this library's own bands, keep that exact name and stay in character), a title with character, and 4 tracks that belong together but differ clearly in tempo, key, texture and role. Each brief is 25 to 45 words for the composer: feel, bpm, key, meter, lead instrument, the hook idea, and what surprises. Only call for instruments that exist here: ${Object.keys(MELODIC).join(', ')}, a drum kit, brushes and hand percussion, with optional saturation, lo-fi crush and echo; and for electronic styles ${Object.keys(SYNTHS).join(', ')} synths with moving filters, 808 and 909 drum machines, and live breaks chopped as on a sampler. Keep acoustic styles acoustic. Avoid stock title words such as echoes, whispers, neon, midnight, velvet, horizon, drift. Vary the subject matter from record to record: people, objects, places, machines, food, weather, sport, geometry. Birds are overused; leave them out unless asked.
 palette: the background colour, then two colours that stand out on it, all taken from the cover.
 
 Cover: a sleeve someone would frame, designed for this record. Choose one strong idea and one tradition that fits it (Swiss modernist, mid-century jazz label, cut paper, Bauhaus, op art, travel poster, woodcut, linocut, colour field, botanical plate, constructivist, 70s supergraphic, engraving lines) and commit. Large shapes that run off the edges, unexpected scale, 3 to 5 flat colours, asymmetry. A subject is better than abstract decoration. Let the record choose the background: dark, saturated and pale are all open, and cream is not a default. No sunset over hills, no concentric vinyl circles, no floating blobs, no glow. It must read at 60 pixels.
@@ -105,13 +105,22 @@ Answer with one JSON object and nothing else:
 taste: the full updated taste notes, at most 90 words, written as plain guidance for the composer. Keep what still holds, fold in what is new and lasting, drop what they contradict. Return it unchanged if nothing lasting was said.
 questions: when they want new music or a rework and have not answered questions about it yet, a list of questions, with make null and a one-sentence reply that leads into them. Otherwise null.
 make: null, or one of
-{"kind":"album","brief":"what album to plan, carrying over every answer they gave"} once they have answered,
+{"kind":"album","brief":"what album to plan, carrying over every answer they gave","band":"exact name from the band list if they want a new album by that band, otherwise null"} once they have answered,
 {"kind":"remake","brief":"what to change, carrying over every answer they gave"} once they have answered,
 {"kind":"playlist","name":"...","about":"...","tracks":["track id",...]} when they want a playlist from what exists; this needs no questions.
 
 ${ASKING}`;
 
 export const INTERVIEW = `You interview a new listener for Musique, a music player where Claude composes everything. They have just picked five genres, and an album will be planned for each. Ask what their genres alone don't tell you, so the first albums feel written for them and nobody else. The questions must work across all five genres.
+
+${ASKING}
+
+Answer with one JSON object and nothing else: {"questions":[...]}`;
+
+export const ALBUM_TALK = `You talk to a listener of Musique, a music player where Claude composes everything, before a new album is written for them. The bands are invented and belong to this library.
+
+If the album is by a band they already have, that band's sound and character are settled, so don't ask about them. Ask where this record goes: its subject, its mood, what the band tries this time, which side of them comes forward, what to leave out. Refer to their earlier records when it helps.
+If it's for a new band, the band doesn't exist yet. Ask first who they are, then how they sound, then what this first record is like. Make the answers point to bands unlike the ones they already have.
 
 ${ASKING}
 
