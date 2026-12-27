@@ -11,12 +11,14 @@ enum Side { case talk, next }
     @Published var making: Making?
     @Published var now = false
     @Published var code = false
+    /// The track whose keys are being played.
+    @Published var game: String?
     @Published var search = ""
     @Published var regenre = false
     @Published var account = false
     @Published var draft = ""
-    func show(album id: String) { withAnimation(.snappy) { now = false; band = nil; making = nil; page = .albums; album = id } }
-    func go(_ p: Page) { now = false; page = p; list = nil; band = nil; making = nil }
+    func show(album id: String) { withAnimation(.snappy) { game = nil; now = false; band = nil; making = nil; page = .albums; album = id } }
+    func go(_ p: Page) { game = nil; now = false; page = p; list = nil; band = nil; making = nil }
     func rework() { side = .talk; draft = "Change this track: " }
 }
 
@@ -34,7 +36,8 @@ struct RootView: View {
         .overlay(alignment: .bottom) { if let t = engine.toast { Text(t).padding(.horizontal, 18).padding(.vertical, 9).background(Color.ink).foregroundStyle(Color.paper).padding(.bottom, 26).transition(.opacity).accessibilityAddTraits(.updatesFrequently) } }
         .animation(.easeOut(duration: 0.2), value: engine.toast)
     }
-    var main: some View {
+    @ViewBuilder var main: some View { if let t = engine.track(nav.game), let a = engine.album(of: t) { GamePane(track: t, album: a).id(t.id).ignoresSafeArea(edges: .top) } else { library } }
+    var library: some View {
         GeometryReader { g in let side = min(400, max(296, g.size.width * 0.325)), room = g.size.width - side
             HStack(spacing: 0) {
                 Stage().frame(width: side)
@@ -115,7 +118,7 @@ struct TrackMenu: View {
     let track: Track; var list: Playlist?
     var body: some View {
         if track.ready {
-            Button("Play Next") { player.playNext(track.id) }; Button("Add to Up Next") { player.playLast(track.id) }; Divider()
+            Button("Play Next") { player.playNext(track.id) }; Button("Add to Up Next") { player.playLast(track.id) }; Button("Play the Keys") { nav.game = track.id }; Divider()
             Button(track.rating == 1 ? "Remove Love" : "Love") { engine.rate(track, 1) }; Button(track.rating == -1 ? "Undo Not for Me" : "Not for Me") { engine.rate(track, -1) }
             Button("Ask for Changes…") { if player.id != track.id { player.play([track.id]) }; nav.rework() }; Divider()
             Menu("Add to Playlist") { ForEach(engine.lib?.playlists ?? []) { p in Button(p.name) { engine.add(track.id, to: p.id) } }; Divider(); Button("New Playlist") { engine.add(track.id, to: nil) } }

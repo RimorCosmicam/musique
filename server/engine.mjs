@@ -1,4 +1,5 @@
 // Keeps the library ahead of the listener: plans albums, writes tracks, renders them, curates playlists.
+import { chart, CHART } from './chart.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import { Worker } from 'node:worker_threads';
 import { db, changed, id, track, album, dir, cover } from './store.mjs';
 import { ask, LimitError } from './claude.mjs'; import { COMPOSER, PLANNER, TALK, CURATOR, INTERVIEW, ALBUM_TALK, NOTES } from './prompts.mjs';
@@ -51,7 +52,7 @@ async function planAlbum(job, { genre, brief, artist }) {
   db.albums.push(a); j.tracks.slice(0, 8).forEach((t, n) => db.tracks.push({ id: id(), albumId: a.id, n: n + 1, title: str(t.title, 80), brief: str(t.brief, 600), status: 'planned', plays: 0, skips: 0, rating: 0, at: Date.now() }));
   if (brief) wanted.push(...db.tracks.filter(t => t.albumId === a.id).slice(0, 2).map(t => t.id)); changed(); return a;
 }
-const renderScore = (text, out) => new Promise((ok, no) => { const w = new Worker(new URL('./render.mjs', import.meta.url), { workerData: { text, out } }); w.once('message', m => m.error ? no(new Error(m.error)) : ok(m)); w.once('error', no); w.once('exit', c => c && no(new Error('Rendering stopped'))); });
+const renderScore = (text, out, only) => new Promise((ok, no) => { const w = new Worker(new URL('./render.mjs', import.meta.url), { workerData: { text, out, only } }); w.once('message', m => m.error ? no(new Error(m.error)) : ok(m)); w.once('error', no); w.once('exit', c => c && no(new Error('Rendering stopped'))); });
 async function writeTrack(job, t) {
   const a = album(t.albumId), from = t.from && track(t.from); t.status = 'writing'; changed();
   const sibs = db.tracks.filter(s => s.albumId === a.id && s.key && s.id !== t.id).map(label), last = db.tracks.filter(s => s.status === 'ready').slice(-10).map(label);
@@ -68,9 +69,27 @@ async function writeTrack(job, t) {
   }
   job.view = { ...job.view, stage: 'recording' }; emit('job', job.view);
   fs.mkdirSync(dir(t.id), { recursive: true }); fs.writeFileSync(path.join(dir(t.id), 'score.txt'), text);
-  const r = await renderScore(text, path.join(dir(t.id), 'audio.m4a')); fs.writeFileSync(path.join(dir(t.id), 'timeline.json'), JSON.stringify(r.timeline));
+  const r = await renderScore(text, path.join(dir(t.id), 'audio.m4a')); fs.writeFileSync(path.join(dir(t.id), 'timeline.json'), JSON.stringify(r.timeline)); saveChart(t, r.timeline);
   Object.assign(t, { status: 'ready', duration: r.timeline.duration, bpm: score.meta.bpm, key: score.meta.key, meter: score.meta.meter, about: score.meta.about, insts: [...new Set(score.tracks.filter(x => !x.drum).map(x => x.inst))], drums: score.tracks.some(x => x.drum), warnings: r.warnings.length, readyAt: Date.now() }); changed();
   emit('ready', { id: t.id });
+}
+const saveChart = (t, timeline) => { fs.writeFileSync(path.join(dir(t.id), 'chart.json'), JSON.stringify(chart(timeline))); t.keys = CHART; delete t.keysFailed; };
+/** Makes the keys, and the separate drums, for tracks written before there were any. One at a time, from the saved score, so it never uses Claude. */
+let filling = false; const soon = [];
+export async function fillKeys(first) {
+  if (first) { delete first.keysFailed; soon.unshift(first); } if (filling) return; filling = true;
+  const needs = t => t?.status === 'ready' && t.keys !== CHART && !t.keysFailed;
+  try {
+    for (let t; (t = soon.shift() || db.tracks.find(needs));) {
+      if (!needs(t)) continue; const f = n => path.join(dir(t.id), n), read = n => JSON.parse(fs.readFileSync(f(n), 'utf8'));
+      try {
+        const parts = fs.existsSync(f('band.m4a')) && (!t.drums || fs.existsSync(f('drums.m4a')));
+        if (parts && fs.existsSync(f('chart.json')) && read('chart.json').version === CHART) t.keys = CHART;
+        else saveChart(t, parts ? read('timeline.json') : (await renderScore(fs.readFileSync(f('score.txt'), 'utf8'), f('audio.m4a'), 'parts')).timeline);
+      } catch (e) { t.keysFailed = true; console.error('keys', t.title, e.message); }
+      changed();
+    }
+  } finally { filling = false; }
 }
 async function curate(job) {
   const ready = db.tracks.filter(t => t.status === 'ready' && t.rating !== -1);

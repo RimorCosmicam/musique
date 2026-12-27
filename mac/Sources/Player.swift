@@ -21,6 +21,8 @@ import MediaPlayer
     @Published var volume = UserDefaults.standard.object(forKey: "volume") as? Double ?? 0.85 { didSet { audio?.volume = Float(volume * volume); UserDefaults.standard.set(volume, forKey: "volume") } }
     private var audio: AVAudioPlayer?, upcoming: (String, AVAudioPlayer)?, mix = false, counted = true, timer: Timer?
     let engine: Engine, scrub = Scrub()
+    /// Set while the keys are being played: the player stays quiet, and anything that would start it pauses the game instead.
+    var held: (() -> Void)?
     private var level: Float { Snapshots.testing ? 0 : Float(volume * volume) }
 
     init(_ e: Engine) { engine = e; super.init(); e.onReady = { [weak self] in guard let self else { return }; if mix { extend() }; if track == nil { ready() } } }
@@ -58,6 +60,7 @@ import MediaPlayer
     private func leave() { if !counted, let t = track, time > 2, time < length * 0.35 { engine.send("played", ["id": t.id, "done": false]) }; counted = true }
 
     func play(_ ids: [String], from first: String? = nil, mix m: Bool = false) {
+        if let held { return held() }
         var q = ids.filter { engine.track($0)?.ready == true }; guard !q.isEmpty else { return engine.say("Nothing written here yet") }
         leave(); var i = first.flatMap { q.firstIndex(of: $0) } ?? 0
         if shuffle && !m && q.count > 1 { if first == nil { q.shuffle() } else { let f = q.remove(at: i); q.shuffle(); q.insert(f, at: 0) }; i = 0 }
@@ -70,10 +73,10 @@ import MediaPlayer
         if more.isEmpty && index >= queue.count - 1 { let recent = Set(queue.suffix(max(1, min(8, engine.ready.count - 1)))); more = favourites.map(\.id).filter { !recent.contains($0) }.prefix(5).map { $0 } }
         queue += more
     }
-    func toggle() { guard track != nil else { return startMix() }; if playing { audio?.pause(); playing = false; save() } else if let a = audio { a.play(); playing = true } else { load() }; info() }
-    func skip(auto: Bool = false) { if !auto { leave() }; extend(); if index + 1 < queue.count { index += 1; load() } else { audio?.stop(); audio?.currentTime = 0; playing = false; info(); engine.say("That's everything written so far") } }
-    func back() { if time > 4 || index == 0 { seek(0) } else { leave(); index -= 1; load() } }
-    func jump(_ i: Int) { guard queue.indices.contains(i) else { return }; leave(); index = i; load() }
+    func toggle() { if let held { return held() }; guard track != nil else { return startMix() }; if playing { audio?.pause(); playing = false; save() } else if let a = audio { a.play(); playing = true } else { load() }; info() }
+    func skip(auto: Bool = false) { if let held { return held() }; if !auto { leave() }; extend(); if index + 1 < queue.count { index += 1; load() } else { audio?.stop(); audio?.currentTime = 0; playing = false; info(); engine.say("That's everything written so far") } }
+    func back() { if let held { return held() }; if time > 4 || index == 0 { seek(0) } else { leave(); index -= 1; load() } }
+    func jump(_ i: Int) { if let held { return held() }; guard queue.indices.contains(i) else { return }; leave(); index = i; load() }
     func seek(_ t: Double) { audio?.currentTime = max(0, min(length - 0.2, t)); info(); objectWillChange.send() }
     func playNext(_ id: String) { if track == nil { return play([id]) }; queue.insert(id, at: index + 1); upcoming = nil; engine.say("Playing next"); save() }
     func playLast(_ id: String) { if track == nil { return play([id]) }; queue.append(id); engine.say("Added to up next"); save() }

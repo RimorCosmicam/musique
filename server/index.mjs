@@ -1,5 +1,5 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
-import { db, changed, flush, onChange, track, album, dir, cover, id } from './store.mjs'; import { live, pump, setEmit, why, want, talk, interview, newAlbum, answer, stopAll, usedNow, spentToday } from './engine.mjs';
+import { db, changed, flush, onChange, track, album, dir, cover, id } from './store.mjs'; import { live, pump, setEmit, why, want, talk, interview, newAlbum, answer, fillKeys, stopAll, usedNow, spentToday } from './engine.mjs';
 import { SHARED, authStatus, login, cancelLogin, install } from './claude.mjs'; import { GENRES } from './genres.mjs';
 const PORT = +(process.env.PORT || 4747);
 const TYPES = { svg: 'image/svg+xml', json: 'application/json', m4a: 'audio/mp4', txt: 'text/plain; charset=utf-8' };
@@ -38,6 +38,7 @@ const post = {
   settings(b) { const s = db.settings; if (['opus', 'sonnet', 'haiku'].includes(b.model)) s.model = b.model; if (b.cap >= .1 && b.cap <= 1) s.cap = +b.cap; if (b.budget >= .5 && b.budget <= 100) s.budget = +b.budget; if (b.ahead >= 2 && b.ahead <= 20) s.ahead = Math.round(b.ahead); if (typeof b.paused === 'boolean') { s.paused = b.paused; if (b.paused) stopAll(); } if (typeof b.taste === 'string') db.taste = b.taste.slice(0, 900); },
   rate({ id, rating }) { const t = track(id); if (t && [-1, 0, 1].includes(rating)) t.rating = rating; },
   played({ id, done }) { const t = track(id); if (!t) return; if (done) { t.plays++; t.last = Date.now(); } else t.skips++; },
+  keys({ id }) { const t = track(id); if (t) fillKeys(t); },
   write({ id }) { const t = track(id); if (!t) return; if (t.status === 'failed') { t.status = 'planned'; t.tries = 0; } if (t.status === 'planned') want(t.id); },
   talk({ message, now }) { if (message?.trim()) return talk(String(message).slice(0, 1500), now).then(() => {}); },
   playlist(b) {
@@ -62,7 +63,7 @@ http.createServer(async (req, res) => {
     m = /^\/cover\/([0-9a-f]+)\.svg$/.exec(p); if (m) return file(req, res, cover(m[1]), { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'cache-control': 'max-age=86400' });
     res.writeHead(404); res.end();
   } catch (e) { res.writeHead(400, { 'content-type': TYPES.json }); res.end(JSON.stringify({ error: e.message })); }
-}).listen(PORT, '127.0.0.1', () => { console.log(`Musique's writing engine is on port ${PORT}`); checkAuth(); });
+}).listen(PORT, '127.0.0.1', () => { console.log(`Musique's writing engine is on port ${PORT}`); checkAuth(); setTimeout(() => fillKeys(), 1500); });
 setInterval(() => { if (clients.size && !live.auth.signedIn && !live.step) checkAuth(); }, 15000).unref();
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { stopAll(); flush(); process.exit(0); });
 if (process.env.MUSIQUE_PARENT) setInterval(() => { try { process.kill(+process.env.MUSIQUE_PARENT, 0); } catch { stopAll(); flush(); process.exit(0); } }, 3000);

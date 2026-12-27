@@ -116,23 +116,25 @@ function record(loop) {
   for (let i = 0; i < len; i++) e += l[i] ** 2 + r[i] ** 2; const g = e ? .13 / Math.sqrt(e / len / 2) : 0; for (let i = 0; i < len; i++) { l[i] = Math.tanh(l[i] * g * 1.6) / 1.6; r[i] = Math.tanh(r[i] * g * 1.6) / 1.6; }
   return { l, r, bpm: loop.meta.bpm };
 }
-export async function render(text, outFile, { stems = false } = {}) {
+/** Saves the track, and beside it the band and the drums on their own (band.m4a, drums.m4a), which add up to it. */
+export async function render(text, outFile, { only } = {}) {
   manifest ??= JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json')));
   const score = parseScore(text); if (!countNotes(score)) throw new Error('The score has no playable notes');
   const tail = { dry: 1.6, room: 2.4, hall: 3.6, cathedral: 5 }[score.meta.room], N = Math.ceil((score.duration + tail) * SR);
-  const L = new Float32Array(N), R = new Float32Array(N), SL = new Float32Array(N), SRt = new Float32Array(N), levels = {};
+  const bus = () => ({ L: new Float32Array(N), R: new Float32Array(N), SL: new Float32Array(N), SR: new Float32Array(N) }), band = bus(), kit = score.tracks.some(t => t.drum) ? bus() : null, levels = {};
   prepare(score); const loops = Object.fromEntries(Object.entries(score.loops).map(([k, l]) => [k, record(l)]));
   for (const t of score.tracks) {
     const [tl, tr] = stem(t, score, N, loops);
     let e = 0, act = 0; for (let i = 0; i < N; i += 4) { const q = tl[i] ** 2 + tr[i] ** 2; e += q; if (q > 1e-6) act++; } levels[t.id] = +(10 * Math.log10(e / Math.max(1, act) / 2 + 1e-12)).toFixed(1);
-    const sv = Math.min(1, Math.max(0, t.verb)); for (let i = 0; i < N; i++) { L[i] += tl[i]; R[i] += tr[i]; SL[i] += tl[i] * sv; SRt[i] += tr[i] * sv; }
+    const sv = Math.min(1, Math.max(0, t.verb)), b = t.drum ? kit : band; for (let i = 0; i < N; i++) { b.L[i] += tl[i]; b.R[i] += tr[i]; b.SL[i] += tl[i] * sv; b.SR[i] += tr[i] * sv; }
   }
-  const wl = convolve(SL, impulse(score.meta.room, 12345)), wr = convolve(SRt, impulse(score.meta.room, 67891));
-  const out = new Float32Array(N * 2); let last = 0;
-  for (let i = 0; i < N; i++) { const a = L[i] + wl[i] * .9, b = R[i] + wr[i] * .9; out[2 * i] = a; out[2 * i + 1] = b; if (Math.abs(a) + Math.abs(b) > 6e-4) last = i; }
-  const n = Math.min(N, last + Math.floor(.25 * SR)); for (let i = Math.max(0, n - SR); i < n; i++) { const f = (n - i) / SR; out[2 * i] *= f; out[2 * i + 1] *= f; }
-  const x = out.subarray(0, n * 2), lufs = loudness(x, SR); limit(x, SR, 10 ** (Math.min(24, -15 - lufs) / 20)); await encode(x, SR, outFile, 192000);
+  const wet = b => { const wl = convolve(b.SL, impulse(score.meta.room, 12345)), wr = convolve(b.SR, impulse(score.meta.room, 67891)), x = new Float32Array(N * 2); for (let i = 0; i < N; i++) { x[2 * i] = b.L[i] + wl[i] * .9; x[2 * i + 1] = b.R[i] + wr[i] * .9; } return x; };
+  const alone = [wet(band), kit && wet(kit)].filter(Boolean), out = new Float32Array(N * 2); let last = 0;
+  for (let i = 0; i < N; i++) { let a = 0, b = 0; for (const x of alone) { a += x[2 * i]; b += x[2 * i + 1]; } out[2 * i] = a; out[2 * i + 1] = b; if (Math.abs(a) + Math.abs(b) > 6e-4) last = i; }
+  const n = Math.min(N, last + Math.floor(.25 * SR)); for (let i = Math.max(0, n - SR); i < n; i++) { const f = (n - i) / SR; for (const x of [out, ...alone]) { x[2 * i] *= f; x[2 * i + 1] *= f; } }
+  const x = out.subarray(0, n * 2), lufs = loudness(x, SR), own = alone.map(y => y.subarray(0, n * 2)); limit(x, SR, 10 ** (Math.min(24, -15 - lufs) / 20), own);
+  const beside = f => path.join(path.dirname(outFile), f); await Promise.all([only !== 'parts' && encode(x, SR, outFile, 192000), encode(own[0], SR, beside('band.m4a'), 160000), own[1] && encode(own[1], SR, beside('drums.m4a'), 160000)]);
   const timeline = { duration: n / SR, meta: score.meta, sections: score.sections, tracks: score.tracks.map(t => ({ id: t.id, inst: t.inst, drum: t.drum, notes: t.notes.map(q => [+q.t.toFixed(3), +q.d.toFixed(3), q.p, +q.v.toFixed(2)]) })) };
   return { timeline, warnings: score.warnings, levels, lufs };
 }
-if (!isMainThread) render(workerData.text, workerData.out).then(r => parentPort.postMessage(r), e => parentPort.postMessage({ error: e.message }));
+if (!isMainThread) render(workerData.text, workerData.out, { only: workerData.only }).then(r => parentPort.postMessage(r), e => parentPort.postMessage({ error: e.message }));

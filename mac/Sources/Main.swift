@@ -8,7 +8,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let m = Model.shared; m.player.remote(); Task { await m.engine.run() }
         Task { while m.engine.lib == nil { try? await Task.sleep(for: .milliseconds(100)) }; m.player.restore() }
         // Space plays and pauses, except while typing.
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in if e.keyCode == 49, e.modifierFlags.intersection([.command, .option, .control]).isEmpty, !(e.window?.firstResponder is NSText) { m.player.toggle(); return nil }; return e }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in if e.keyCode == 49, e.modifierFlags.intersection([.command, .option, .control]).isEmpty, !(e.window?.firstResponder is NSText), m.nav.game == nil { m.player.toggle(); return nil }; return e }
     }
     @MainActor func applicationWillTerminate(_ n: Notification) { Model.shared.engine.stop() }
     // Closing the window keeps the music going; the Dock icon brings it back.
@@ -33,7 +33,7 @@ struct Controls: Commands {
         }
         CommandGroup(before: .toolbar) {
             ForEach(Array(Page.allCases.enumerated()), id: \.element) { i, p in Button(p.rawValue.capitalized) { nav.go(p) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)"))) }; Divider()
-            Button("Watch the Score") { nav.now.toggle() }.keyboardShortcut("0").disabled(player.track == nil); Button("Up Next") { nav.side = nav.side == .next ? nil : .next }.keyboardShortcut("u"); Button("Talk to Claude") { nav.side = nav.side == .talk ? nil : .talk }.keyboardShortcut("t"); Button("Mini Player") { openWindow(id: "mini") }.keyboardShortcut("m", modifiers: [.command, .shift]); Divider()
+            Button("Play the Keys") { nav.game = player.id }.keyboardShortcut("k").disabled(player.track == nil || nav.game != nil); Button("Watch the Score") { nav.now.toggle() }.keyboardShortcut("0").disabled(player.track == nil); Button("Up Next") { nav.side = nav.side == .next ? nil : .next }.keyboardShortcut("u"); Button("Talk to Claude") { nav.side = nav.side == .talk ? nil : .talk }.keyboardShortcut("t"); Button("Mini Player") { openWindow(id: "mini") }.keyboardShortcut("m", modifiers: [.command, .shift]); Divider()
         }
     }
 }

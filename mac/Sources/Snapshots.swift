@@ -2,6 +2,7 @@ import SwiftUI
 
 /// `Musique --snapshots <folder>` draws each screen to a PNG without opening a window or making a sound.
 @MainActor enum Snapshots {
+    nonisolated static let drawing = CommandLine.arguments.contains("--snapshots")
     nonisolated static let testing = CommandLine.arguments.contains { $0 == "--snapshots" || $0 == "--check" }
     /// `Musique --check` starts the engine, loads the library and plays through a track change, silently and without a window.
     static func check() {
@@ -38,6 +39,23 @@ import SwiftUI
             for i in 0..<300 { if i % 60 == 59 { Thread.sleep(forTimeInterval: 0.12) } else { rest(1 / 120) }; CATransaction.flush(); let s = r.shown, now = CACurrentMediaTime(); off.append(abs(s - p.time)); lead.append(s - now); if i % 2 == 0 { r.follow() } }
             check(String(format: "the big score glides: %.1f ms of wobble, at most %.0f ms from the music, %d restarts", (lead.max()! - lead.min()!) * 1000, off.max()! * 1000, r.starts - begun), lead.max()! - lead.min()! < 0.008 && off.max()! < 0.05 && r.starts == begun)
         } else { check("the big score is there", false) }
+        // The keys, played by a careful hand that skips the second special key on purpose.
+        p.toggle(); let was = p.playing; m.nav.game = p.id; rest(0.6)
+        if let g = Game.current, let c = g.chart {
+            g.count = 6; g.offset = 0; g.start(); rest(0.3); check("the keys open and the player steps aside", g.phase == .playing && !p.playing && was == p.playing && win.firstResponder is GearView)
+            func key(_ code: UInt16, _ down: Bool) { win.sendEvent(NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!) }
+            let codes = Game.codes(6), stop = (c.special.count > 2 ? c.special[2] : c.special.last ?? 10) + 1.5; var plan: [(Double, UInt16, Bool)] = []
+            for n in c.keys["6"]! { plan.append((n[0], codes[Int(n[1])], true)); plan.append((n[0] + max(0.05, n[2]), codes[Int(n[1])], false)) }
+            for (i, s) in c.special.enumerated() where i != 1 { plan.append((s, 49, true)); plan.append((s + 0.05, 49, false)) }
+            plan.sort { $0.0 < $1.0 }; var k = 0, seen = [Float](), skew = 0.0, slow = 0.0
+            while g.time() < stop, g.phase == .playing { let t = g.time(); while k < plan.count, plan[k].0 <= t { if plan[k].2 { slow = max(slow, t - plan[k].0) }; key(plan[k].1, plan[k].2); k += 1 }; skew = max(skew, t > 1 ? g.apart : 0); if c.special.count > 2 { for (i, x) in [c.special[0] + 0.4, c.special[1] + 0.4, c.special[2] - 0.3, c.special[2] + 0.4].enumerated() where seen.count == i && t > x { seen.append(g.drumLevel) } }; rest(0.004) }
+            if g.score.miss != 1 { for n in g.notes where n.state == .missed { print("     missed", n) } }
+            let s = g.score; check("played on time, every key counts: \(s.perfect) perfect, \(s.good) good, \(s.miss) missed. The test's own presses were at most \(Int(slow * 1000)) ms late", s.perfect > 40 && s.good <= s.perfect / 20 && s.miss == 1)
+            check("missing a special key cuts the drums until the next one: \(seen.map { $0.formatted(.number.precision(.fractionLength(2))) })", seen.count == 4 && seen[0] > 0.95 && seen[1] < 0.01 && seen[2] < 0.01 && seen[3] > 0.95)
+            check(String(format: "band and drums stay together, %.1f ms apart at most", skew * 1000), skew < 0.005)
+            key(53, true); let at = g.time(); rest(0.4); check("Esc pauses", g.phase == .paused && g.time() == at); g.resume(); rest(1.9); check("and it picks up where it was", g.phase == .playing && g.time() > at && g.time() < at + 1)
+            let left = g.score.miss; rest(2); check("keys left alone are missed", g.score.miss > left); m.nav.game = nil; rest(0.5); check("closing gives the player back", p.held == nil && g.drumLevel >= 0 && !p.playing)
+        } else { check("the keys are there", false) }
         e.stop(); exit(0)
     }
     static func run(_ dir: String) {
@@ -56,6 +74,10 @@ import SwiftUI
         m.player.cue(m.engine.ready.first?.id, at: 40); m.nav.side = .talk; m.nav.page = .playlists; shot("playlists", 1200, 800, dark: false, RootView())
         m.nav.list = m.engine.playlists.first?.id; m.nav.side = .next; shot("playlist", 1200, 800, dark: true, RootView())
         m.nav.now = true; shot("now", 1200, 800, dark: true, RootView()); shot("now-small", 860, 640, dark: false, RootView()); m.nav.code = true; shot("code", 900, 640, dark: true, RootView())
+        if let t = m.player.track, let a = m.engine.album(of: t) {
+            m.nav.now = false; m.nav.game = t.id; shot("game-ready", 1200, 800, dark: false, RootView()); m.nav.game = nil
+            for (n, count, out, done, w, h) in [("game", 6, false, false, 1200, 800), ("game-out", 4, true, false, 1200, 800), ("game-small", 8, false, false, 860, 640), ("game-done", 6, false, true, 1200, 800)] { let g = Game(); g.count = count; g.open(t.id, m.player); let s = g.chart?.special.dropFirst(2).first ?? 20; g.pose(s - 0.55, out: out, done: done); shot(n, CGFloat(w), CGFloat(h), dark: false, GamePane(track: t, album: a, game: g).ignoresSafeArea()) }
+        }
         shot("mini", 280, 280, dark: true, MiniPlayer(over: true)); shot("settings", 520, 560, dark: false, SettingsView()); m.nav.regenre = true; shot("genres", 1200, 800, dark: true, RootView())
         // A made-up track being written, to see the live tile.
         m.nav.regenre = false; m.nav.now = false; m.nav.side = nil; m.nav.page = .home; m.nav.code = false

@@ -2,7 +2,7 @@ import Foundation
 
 struct Track: Codable, Identifiable, Hashable {
     var id: String, albumId: String, n: Double, title: String, status: String, plays: Int, skips: Int, rating: Int
-    var duration: Double?, bpm: Double?, key: String?, meter: String?, about: String?, insts: [String]?, drums: Bool?, readyAt: Double?, last: Double?
+    var duration: Double?, bpm: Double?, key: String?, meter: String?, about: String?, insts: [String]?, drums: Bool?, readyAt: Double?, last: Double?, keys: Int?, keysFailed: Bool?
     var ready: Bool { status == "ready" }
     var fresh: Bool { ready && plays == 0 && skips == 0 && rating != -1 }
     var instruments: [String] { (insts ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }

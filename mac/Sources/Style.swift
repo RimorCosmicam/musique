@@ -13,6 +13,11 @@ extension Font {
 /// Colours taken from a sleeve, with text always kept readable on it.
 struct Tint {
     let bg: Color, ink: Color, marks: [Color]
+    /// How far apart two colours are in brightness, from 1 to 21.
+    static func ratio(_ a: NSColor, _ b: NSColor) -> Double {
+        func lum(_ c: NSColor) -> Double { guard let c = c.usingColorSpace(.sRGB) else { return 0 }; func f(_ x: CGFloat) -> Double { let s = Double(x); return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }; return 0.2126 * f(c.redComponent) + 0.7152 * f(c.greenComponent) + 0.0722 * f(c.blueComponent) }
+        let x = lum(a), y = lum(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
     init(_ a: Album?) {
         let p = a?.palette ?? ["#1b171c", "#f4eff5", "#ff3d86"]
         func lum(_ h: String) -> Double { let v = Int(h.dropFirst(), radix: 16) ?? 0; let c = [v >> 16 & 255, v >> 8 & 255, v & 255].map { x -> Double in let s = Double(x) / 255; return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }; return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }

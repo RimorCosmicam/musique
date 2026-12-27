@@ -50,6 +50,7 @@ struct Stage: View {
                     }.font(.system(size: 18, weight: .semibold)).buttonStyle(Plain(hover: nil)).padding(.top, 10)
                     HStack(spacing: 16) {
                         Button { player.shuffle.toggle() } label: { Image(systemName: "shuffle").opacity(player.shuffle ? 1 : 0.5) }.accessibilityLabel("Shuffle").accessibilityAddTraits(player.shuffle ? .isSelected : []).help(player.shuffle ? "Shuffle is on" : "Shuffle is off")
+                        Button { withAnimation(.snappy) { nav.game = track.id } } label: { Image(systemName: "pianokeys") }.accessibilityLabel("Play the keys").help("Play the keys")
                         Button { openWindow(id: "mini") } label: { Image(systemName: "pip.enter") }.accessibilityLabel("Mini player").help("Mini player")
                         Spacer(); Image(systemName: "speaker.fill").font(.system(size: 10)); Level(value: $player.volume).frame(width: 96, height: 18)
                     }.font(.system(size: 14, weight: .semibold)).buttonStyle(Plain(hover: nil)).padding(.top, 14)
@@ -144,7 +145,7 @@ struct ScorePane: View {
     var body: some View {
         let t = Tint(album)
         VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 20) { tab("Notes", false); tab("Code", true); Spacer(); Button("Close") { withAnimation(.snappy) { nav.now = false } }.keyboardShortcut(.cancelAction) }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold))
+            HStack(spacing: 20) { tab("Notes", false); tab("Code", true); Button("Play the Keys") { withAnimation(.snappy) { nav.game = track.id } }.opacity(0.55); Spacer(); Button("Close") { withAnimation(.snappy) { nav.now = false } }.keyboardShortcut(.cancelAction) }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold))
             Group { if nav.code { CodeView(id: track.id) } else { ScoreView(tint: t) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.padding(.horizontal, 32).padding(.top, 40).padding(.bottom, 24).background(t.bg).foregroundStyle(t.ink)
     }

@@ -11,13 +11,13 @@ export function loudness(x, SR) {
   const blocks = []; for (let i = 0; i + 4 <= steps; i++) blocks.push((e[i] + e[i + 1] + e[i + 2] + e[i + 3]) / 4);
   const lufs = p => -.691 + 10 * Math.log10(p + 1e-15), mean = b => b.reduce((s, v) => s + v, 0) / Math.max(1, b.length), first = blocks.filter(p => lufs(p) > -70), gate = lufs(mean(first)) - 10; return first.length ? lufs(mean(first.filter(p => lufs(p) > gate))) : -70;
 }
-/** Applies gain in place, turning down for peaks a moment before they arrive. */
-export function limit(x, SR, gain, ceiling = .82) {
+/** Applies gain in place, turning down for peaks a moment before they arrive. `also` gets the same changes, so parts still add up to the whole. */
+export function limit(x, SR, gain, also = [], ceiling = .82) {
   const n = x.length / 2, W = Math.round(.004 * SR), back = 1 - Math.exp(-1 / (.09 * SR)), need = new Float32Array(n), q = new Int32Array(n); let head = 0, tail = 0, g = 1, sum = W; const ring = new Float32Array(W).fill(1);
   for (let i = 0; i < n; i++) { const p = Math.max(Math.abs(x[2 * i]), Math.abs(x[2 * i + 1])) * gain; need[i] = p > ceiling ? ceiling / p : 1; }
   for (let i = 0; i < n + W; i++) { // sliding minimum over the next W samples, recovering slowly, then smoothed over W
     if (i < n) { while (tail > head && need[q[tail - 1]] >= need[i]) tail--; q[tail++] = i; } const at = i - W; while (head < tail && q[head] < at) head++;
-    const m = head < tail ? need[q[head]] : 1; g = m < g ? m : g + (m - g) * back; sum += g - ring[i % W]; ring[i % W] = g; if (at >= 0) { const v = gain * Math.min(1, sum / W); x[2 * at] *= v; x[2 * at + 1] *= v; }
+    const m = head < tail ? need[q[head]] : 1; g = m < g ? m : g + (m - g) * back; sum += g - ring[i % W]; ring[i % W] = g; if (at >= 0) { const v = gain * Math.min(1, sum / W); x[2 * at] *= v; x[2 * at + 1] *= v; for (const y of also) { y[2 * at] *= v; y[2 * at + 1] *= v; } }
   }
 }
 function wav(x, SR, bits) { const data = Buffer.from(x.buffer, x.byteOffset, x.byteLength), h = Buffer.alloc(44), f = bits / 8; h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(bits === 32 ? 3 : 1, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(SR, 24); h.writeUInt32LE(SR * 2 * f, 28); h.writeUInt16LE(2 * f, 32); h.writeUInt16LE(bits, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40); return Buffer.concat([h, data]); }
