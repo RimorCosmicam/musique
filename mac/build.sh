@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds a self-contained Musique.app: the app, its engine, Node and the instruments.
 #   mac/build.sh             Musique.app, signing in with a Claude Console account, apart from your own Claude Code
-#   mac/build.sh --release   the same as dist/Musique.zip, plus dist/sounds.zip for people who build from source
+#   mac/build.sh --release   the same as dist/Musique-mac.zip, plus dist/sounds.zip for people who build from source
 #   mac/build.sh --personal  Musique.app for your own use, writing through the Claude Code you already use
 # To support older Macs, put Node's official macOS binary and its LICENSE in mac/vendor before building.
 set -euo pipefail
@@ -37,6 +37,6 @@ cat > "$C/Info.plist" <<P
 <plist version="1.0"><dict><key>CFBundleName</key><string>Musique</string><key>CFBundleExecutable</key><string>Musique</string><key>CFBundleIdentifier</key><string>local.musique.player</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$(node -p "require('./package.json').version")</string><key>CFBundleVersion</key><string>3</string><key>CFBundleIconFile</key><string>icon</string><key>NSHighResolutionCapable</key><true/><key>LSApplicationCategoryType</key><string>public.app-category.music</string><key>LSMinimumSystemVersion</key><string>$MIN</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict><key>MusiqueShared</key><$SHARED/></dict></plist>
 P
 for f in "$C/Frameworks"/* "$C/MacOS/node"; do [ -f "$f" ] && codesign --force --sign - "$f" 2>/dev/null; done; codesign --force --sign - "$NEW" 2>/dev/null; codesign --verify --deep --strict "$NEW"
-if $RELEASE; then mkdir -p dist; rm -f dist/Musique.zip dist/sounds.zip; ditto -c -k --norsrc --noextattr --keepParent data/sounds dist/sounds.zip; ditto -c -k --norsrc --noextattr --keepParent "$NEW" dist/Musique.zip; echo "Built dist/Musique.zip ($(du -h dist/Musique.zip | cut -f1 | tr -d ' ')), needs macOS $MIN on $(uname -m)"
+if $RELEASE; then mkdir -p dist; rm -f dist/Musique-mac.zip dist/sounds.zip; ditto -c -k --norsrc --noextattr --keepParent data/sounds dist/sounds.zip; ditto -c -k --norsrc --noextattr --keepParent "$NEW" dist/Musique-mac.zip; echo "Built dist/Musique-mac.zip ($(du -h dist/Musique-mac.zip | cut -f1 | tr -d ' ')), needs macOS $MIN on $(uname -m)"
 elif pgrep -qf "$ROOT/Musique.app/Contents/MacOS/Musique"; then echo "Musique is open, so it wasn't replaced. The new one is at mac/build/Musique.app; quit Musique and run this again"; exit 2
 else rm -rf "$B/old.app"; [ -d Musique.app ] && mv Musique.app "$B/old.app"; mv "$NEW" Musique.app; rm -rf "$B/old.app"; echo "Built Musique.app ($(du -sh Musique.app | cut -f1 | tr -d ' ')), needs macOS $MIN on $(uname -m)"; fi
