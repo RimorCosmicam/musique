@@ -36,15 +36,16 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 12
-    strategy: { fail-fast: false, matrix: { part: [check, snapshots] } }
+    strategy: { fail-fast: false, matrix: { part: [check, snapshots, desktop] } }
     env: { MUSIQUE_CODEC: '${{ github.workspace }}\out\Musique\Musique.exe', MUSIQUE_DATA: '${{ github.workspace }}\demo', PART: '${{ matrix.part }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: Musique-windows, path: out }
       - run: |
+          [ "$PART" != desktop ] || exec powershell -ExecutionPolicy Bypass -File win/desktop.ps1
           mkdir -p data demo shots; cp -r out/Musique/engine/data/sounds data/; node test/demo.mjs
           [ "$PART" = check ] && A="--check" || A="--snapshots shots"; R=0; timeout 240 out/Musique/Musique.exe $A > log.txt 2>&1 || R=$?; cat log.txt; exit $R
-      - if: always() && matrix.part == 'snapshots'
+      - if: always() && matrix.part != 'check'
         uses: actions/upload-artifact@v4
-        with: { name: shots, path: shots, retention-days: 5 }
+        with: { name: 'shots-${{ matrix.part }}', path: shots, retention-days: 5 }
