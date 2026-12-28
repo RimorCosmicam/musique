@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="">
+
 # Musique
 
 A native music player for Mac and Windows, where Claude writes all the music.
@@ -11,6 +13,8 @@ Pick five genres and answer a few questions. Claude plans an album for each, des
 | ![The score, with every note crossing a playhead](docs/now.png) | ![The score code, following the music](docs/code.png) |
 
 ![Playing the keys: a board in the sleeve's colours, with a special key on its way down](docs/keys.png)
+
+![Musique on Windows, with an album open under its row of sleeves](docs/windows.png)
 
 ## Install
 

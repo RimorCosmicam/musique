@@ -49,3 +49,20 @@ jobs:
       - if: always() && matrix.part != 'check'
         uses: actions/upload-artifact@v4
         with: { name: 'shots-${{ matrix.part }}', path: shots, retention-days: 5 }
+  # Once everything passes on main, the tested build goes into a draft release. A published release is never touched.
+  draft:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, engine, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Musique-windows, path: out }
+      - run: |
+          V="v$(node -p "require('./package.json').version")"; (cd out; zip -qr ../Musique-windows.zip Musique); ls -la Musique-windows.zip
+          D="$(gh release list --json tagName,isDraft -q ".[]|select(.tagName==\"$V\")|.isDraft")"
+          [ "$D" != false ] || { echo "$V is already published"; exit 0; }
+          [ -n "$D" ] || gh release create "$V" --draft --target "$GITHUB_SHA" --title "Musique ${V#v}" --notes-file docs/release.md
+          gh release upload "$V" Musique-windows.zip --clobber
