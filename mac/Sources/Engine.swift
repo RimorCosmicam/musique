@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Jobs change several times a second while Claude writes, so they live apart from the library.
@@ -12,7 +13,7 @@ import Foundation
     @Published var trouble: String?
     @Published var toast: String?
     let jobs = Jobs()
-    var onReady: (() -> Void)?
+    var onReady: (() -> Void)?, onChange: (() -> Void)?
     private var process: Process?
     static let port = ProcessInfo.processInfo.environment["MUSIQUE_PORT"] ?? "4747"
     private let base = URL(string: "http://localhost:\(Engine.port)")!
@@ -33,7 +34,7 @@ import Foundation
 
     func set(_ l: Library) {
         albums = Dictionary(l.albums.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }); tracks = Dictionary(l.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        lib = l; jobs.all = l.jobs
+        lib = l; jobs.all = l.jobs; onChange?()
     }
     func run() async {
         var misses = 0
@@ -84,6 +85,17 @@ import Foundation
         if v == 1 { say("Loved. Claude will take note") }; send("rate", ["id": t.id, "rating": v])
     }
     func write(_ t: Track) { send("write", ["id": t.id]); say("\"\(t.title)\" is next in line") }
+    func redo(_ t: Track) { send("redo", ["id": t.id]); say(stopped == nil ? "Claude is writing a new song in its place" : "Saved. Claude writes it as soon as it can") }
+    func more(_ a: Album) { send("more", ["album": a.id]); say(stopped == nil ? "Claude is writing another song for \"\(a.title)\"" : "Saved. Claude writes it as soon as it can") }
+    /// Deleting is for good, so it always asks first.
+    private func sure(_ what: String, _ detail: String, _ button: String) -> Bool {
+        let a = NSAlert(); a.messageText = what; a.informativeText = detail; a.alertStyle = .warning; a.addButton(withTitle: button).hasDestructiveAction = true; a.addButton(withTitle: "Cancel"); return a.runModal() == .alertFirstButtonReturn
+    }
+    func delete(_ t: Track) {
+        let last = songs(t.albumId).count == 1, name = album(of: t)?.title ?? ""
+        guard sure("Delete \"\(t.title)\"?", last ? "It's the last song on \"\(name)\", so the album goes too. This can't be undone." : "This can't be undone.", "Delete Song") else { return }; send("remove", ["id": t.id])
+    }
+    func delete(_ a: Album) { let n = songs(a.id).count; if sure("Delete \"\(a.title)\"?", "The album and its \(n == 1 ? "song" : "\(n) songs") will be deleted. This can't be undone.", "Delete Album") { send("remove", ["album": a.id]) } }
     func add(_ track: String, to list: String?) { send("playlist", list.map { ["id": $0, "add": track] } ?? ["add": track]); say("Added") }
 
     /// What to tell the listener when Claude isn't writing.

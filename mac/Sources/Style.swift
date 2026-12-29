@@ -62,7 +62,7 @@ struct Solid: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { c.label.font(.ui(size, .bold)).lineLimit(1).fixedSize().padding(.horizontal, size * 1.15).padding(.vertical, size * 0.55).foregroundStyle(on ? AnyShapeStyle(text) : AnyShapeStyle(.foreground.opacity(0.75))).background { if on { fill } else { Rectangle().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).opacity(0.4) } }.opacity(c.isPressed ? 0.7 : 1).contentShape(Rectangle()) }
 }
 /// Genres are stored in lower case; this is how they're written out.
-func named(_ g: String) -> String { ["uk garage": "UK garage", "idm": "IDM", "southeast asian": "Southeast Asian"][g] ?? g.prefix(1).uppercased() + g.dropFirst() }
+func named(_ g: String) -> String { ["uk garage": "UK garage", "idm": "IDM", "r&b": "R&B", "new orleans brass": "New Orleans brass", "southeast asian": "Southeast Asian"][g] ?? g.prefix(1).uppercased() + g.dropFirst() }
 struct Title: View { let t: String; var size: CGFloat = 26; init(_ t: String, _ size: CGFloat = 26) { self.t = t; self.size = size }; var body: some View { Text(t).font(.ui(size, .show)).lineSpacing(-size * 0.17).accessibilityAddTraits(.isHeader) } }
 struct Link2: View { let t: String, go: () -> Void; init(_ t: String, _ go: @escaping () -> Void) { self.t = t; self.go = go }; var body: some View { Button(t, action: go).buttonStyle(Plain(hover: .ink)).font(.ui(14, .bold)).foregroundStyle(Color.hot) } }
 

@@ -2,9 +2,9 @@ import Foundation
 
 struct Track: Codable, Identifiable, Hashable {
     var id: String, albumId: String, n: Double, title: String, status: String, plays: Int, skips: Int, rating: Int
-    var duration: Double?, bpm: Double?, key: String?, meter: String?, about: String?, insts: [String]?, drums: Bool?, readyAt: Double?, last: Double?, keys: Int?, keysFailed: Bool?
+    var duration: Double?, bpm: Double?, key: String?, meter: String?, about: String?, insts: [String]?, drums: Bool?, readyAt: Double?, last: Double?, keys: Int?, keysFailed: Bool?, open: Bool? = nil, replaces: String? = nil
     var ready: Bool { status == "ready" }
-    var fresh: Bool { ready && plays == 0 && skips == 0 && rating != -1 }
+    var fresh: Bool { ready && plays == 0 && skips == 0 && last == nil && rating != -1 }
     var instruments: [String] { (insts ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }
 }
 struct Album: Codable, Identifiable, Hashable { var id: String, title: String, artist: String, genre: String, about: String, palette: [String], at: Double, band: String? }
@@ -20,7 +20,7 @@ struct Usage: Codable { struct W: Codable { var used: Double, resetsAt: Double }
 struct Prefs: Codable { var genres: [String], onboarded: Bool, model: String, ahead: Int, cap: Double, budget: Double, paused: Bool }
 struct Auth: Codable { var installed: Bool, signedIn: Bool, account: String?, plan: String?, step: String?, problem: String, plans: Bool }
 struct Pending: Codable, Equatable { struct Q: Codable, Equatable { var q: String, options: [String] }; var id: String, kind: String, request: String, artist: String? = nil, questions: [Q] }
-struct Genre: Codable, Identifiable, Hashable { var name: String, about: String; var id: String { name } }
+struct Genre: Codable, Identifiable, Hashable { var name: String, about: String, group: String?; var id: String { name } }
 struct Library: Codable {
     var settings: Prefs, taste: String, usage: Usage?, albums: [Album], tracks: [Track], playlists: [Playlist], chat: [ChatLine], pending: Pending?, auth: Auth, spent: Double, why: String?, until: Double, note: String, jobs: [Job], genres: [Genre]
 }

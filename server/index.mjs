@@ -1,10 +1,11 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
-import { db, changed, flush, onChange, track, album, dir, cover, id } from './store.mjs'; import { live, pump, setEmit, why, want, talk, interview, newAlbum, answer, fillKeys, stopAll, usedNow, spentToday } from './engine.mjs';
+import { db, changed, flush, onChange, track, album, dir, cover, id } from './store.mjs'; import { live, pump, setEmit, why, want, talk, interview, newAlbum, answer, fillKeys, stopAll, usedNow, spentToday, another, removeTrack, removeAlbum } from './engine.mjs';
 import { SHARED, authStatus, login, cancelLogin, install } from './claude.mjs'; import { GENRES } from './genres.mjs';
 const PORT = +(process.env.PORT || 4747);
 const TYPES = { svg: 'image/svg+xml', json: 'application/json', m4a: 'audio/mp4', txt: 'text/plain; charset=utf-8' };
 const clients = new Set(); const send = (type, data) => { const s = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(s); };
-const state = () => ({ settings: db.settings, taste: db.taste, usage: db.usage && { ...db.usage, now: usedNow() }, albums: db.albums, tracks: db.tracks, playlists: db.playlists, chat: db.chat, pending: db.pending, auth: { ...live.auth, step: live.step, problem: live.problem, plans: !SHARED }, spent: spentToday(), why: why(), until: live.pausedUntil, note: live.note, jobs: Object.values(live.jobs).map(j => j.view), genres: GENRES });
+const SHOWN = GENRES.map(({ how, ...g }) => g);
+const state = () => ({ settings: db.settings, taste: db.taste, usage: db.usage && { ...db.usage, now: usedNow() }, albums: db.albums, tracks: db.tracks, playlists: db.playlists, chat: db.chat, pending: db.pending, auth: { ...live.auth, step: live.step, problem: live.problem, plans: !SHARED }, spent: spentToday(), why: why(), until: live.pausedUntil, note: live.note, jobs: Object.values(live.jobs).map(j => j.view), genres: SHOWN });
 onChange(() => send('state', state())); setEmit(send);
 async function checkAuth() {
   const was = live.auth.account; live.auth = await authStatus(); if (live.auth.plan === 'free') live.problem = "The free Claude plan doesn't include Claude Code. Use a paid plan or a Console account.";
@@ -31,7 +32,7 @@ const post = {
   },
   cancel() { if (live.step === 'signing') { live.step = null; cancelLogin(); } },
   async auth() { await checkAuth(); return live.auth; },
-  async genres({ genres }) { const g = [...new Set(genres)].filter(x => GENRES.some(y => y.name === x)); if (g.length !== 5) throw new Error('Pick five genres'); if (!live.step) await interview(g); },
+  async genres({ genres }) { const g = [...new Set(genres)].filter(x => GENRES.some(y => y.name === x)); if (g.length < 5) throw new Error('Pick at least five genres'); if (!live.step) await interview(g); },
   async answer({ answers }) { if (Array.isArray(answers) && !live.step) await answer(answers); },
   async album({ artist }) { await newAlbum(artist ? String(artist) : null); },
   // Windows can't ask a program to finish politely, so the app does it here.
@@ -39,9 +40,12 @@ const post = {
   unask() { db.pending = null; },
   settings(b) { const s = db.settings; if (['opus', 'sonnet', 'haiku'].includes(b.model)) s.model = b.model; if (b.cap >= .1 && b.cap <= 1) s.cap = +b.cap; if (b.budget >= .5 && b.budget <= 100) s.budget = +b.budget; if (b.ahead >= 2 && b.ahead <= 20) s.ahead = Math.round(b.ahead); if (typeof b.paused === 'boolean') { s.paused = b.paused; if (b.paused) stopAll(); } if (typeof b.taste === 'string') db.taste = b.taste.slice(0, 900); },
   rate({ id, rating }) { const t = track(id); if (t && [-1, 0, 1].includes(rating)) t.rating = rating; },
-  played({ id, done }) { const t = track(id); if (!t) return; if (done) { t.plays++; t.last = Date.now(); } else t.skips++; },
+  played({ id, done }) { const t = track(id); if (!t) return; t.last = Date.now(); if (done) t.plays++; else if (done === false) t.skips++; /* null: left partway, which says nothing either way */ },
   keys({ id }) { const t = track(id); if (t) fillKeys(t); },
   write({ id }) { const t = track(id); if (!t) return; if (t.status === 'failed') { t.status = 'planned'; t.tries = 0; } if (t.status === 'planned') want(t.id); },
+  redo({ id }) { const t = track(id); if (t?.open) want(t.id); else if (t) another(album(t.albumId), t); },
+  more({ album: i }) { const a = album(i); if (a) another(a); },
+  remove({ id, album: i }) { if (id) removeTrack(id); else if (i) removeAlbum(i); },
   talk({ message, now }) { if (message?.trim()) return talk(String(message).slice(0, 1500), now).then(() => {}); },
   playlist(b) {
     let p = db.playlists.find(x => x.id === b.id); if (b.remove) { db.playlists = db.playlists.filter(x => x !== p); return; }

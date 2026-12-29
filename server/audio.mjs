@@ -12,6 +12,11 @@ export function loudness(x, SR) {
   const blocks = []; for (let i = 0; i + 4 <= steps; i++) blocks.push((e[i] + e[i + 1] + e[i + 2] + e[i + 3]) / 4);
   const lufs = p => -.691 + 10 * Math.log10(p + 1e-15), mean = b => b.reduce((s, v) => s + v, 0) / Math.max(1, b.length), first = blocks.filter(p => lufs(p) > -70), gate = lufs(mean(first)) - 10; return first.length ? lufs(mean(first.filter(p => lufs(p) > gate))) : -70;
 }
+/** Glue: when the whole band swells it leans together, by 2 dB or so at most. Works in place, and moves `also` with it so parts still add up. */
+export function glue(x, SR, lufs, also = []) {
+  const n = x.length / 2, over = 10 ** ((lufs + 1) / 10) * 1.3, a = 1 - Math.exp(-1 / (.03 * SR)), up = 1 - Math.exp(-1 / (.012 * SR)), down = 1 - Math.exp(-1 / (.22 * SR)); let e = 0, g = 1;
+  for (let i = 0; i < n; i++) { e += a * ((x[2 * i] ** 2 + x[2 * i + 1] ** 2) / 2 - e); const want = e > over ? Math.max(.75, (over / e) ** .2) : 1; g += (want < g ? up : down) * (want - g); x[2 * i] *= g; x[2 * i + 1] *= g; for (const y of also) { y[2 * i] *= g; y[2 * i + 1] *= g; } }
+}
 /** Applies gain in place, turning down for peaks a moment before they arrive. `also` gets the same changes, so parts still add up to the whole. */
 export function limit(x, SR, gain, also = [], ceiling = .82) {
   const n = x.length / 2, W = Math.round(.004 * SR), back = 1 - Math.exp(-1 / (.09 * SR)), need = new Float32Array(n), q = new Int32Array(n); let head = 0, tail = 0, g = 1, sum = W; const ring = new Float32Array(W).fill(1);

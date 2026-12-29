@@ -98,10 +98,10 @@ static class Bits
         var m = new ContextMenu(); var e = App.Engine; var p = App.Player; var nav = App.Nav; m.Opened += (_, _) =>
         {
             m.Items.Clear(); t = e.Track(t.Id) ?? t; void I(string n, Action a) { var i = new MenuItem { Header = n }; i.Click += (_, _) => a(); m.Items.Add(i); } void Gap() => m.Items.Add(new Separator());
-            if (!t.Ready) { I("Write This Next", () => e.Write(t)); return; }
+            if (!t.Ready) { I("Write This Next", () => e.Write(t)); Gap(); I("Delete Song…", () => e.Delete(t)); return; }
             I("Play Next", () => p.PlayNext(t.Id)); I("Add to Up Next", () => p.PlayLast(t.Id)); I("Play the Keys", () => nav.Set(n => n.Game = t.Id)); Gap(); I(t.Rating == 1 ? "Remove Love" : "Love", () => e.Rate(t, 1)); I(t.Rating == -1 ? "Undo Not for Me" : "Not for Me", () => e.Rate(t, -1)); I("Ask for Changes…", () => { if (p.Id != t.Id) p.Play([t.Id]); nav.Rework(); }); Gap();
             var add = new MenuItem { Header = "Add to Playlist" }; foreach (var l in e.Lib?.Playlists ?? []) { var i = new MenuItem { Header = l.Name.Replace("_", "__") }; i.Click += (_, _) => e.Add(t.Id, l.Id); add.Items.Add(i); } if (add.Items.Count > 0) add.Items.Add(new Separator()); var made = new MenuItem { Header = "New Playlist" }; made.Click += (_, _) => e.Add(t.Id, null); add.Items.Add(made); m.Items.Add(add);
-            if (list is { By: not "smart" }) I("Remove from This Playlist", () => e.Send("playlist", new { id = list.Id, drop = t.Id })); I("Go to Album", () => nav.ShowAlbum(t.AlbumId)); if (e.Of(t) is { } a) I("Go to " + a.Artist.Replace("_", "__"), () => nav.ShowBand(a.Artist)); I("Save a Copy…", () => Save(t));
+            if (list is { By: not "smart" }) I("Remove from This Playlist", () => e.Send("playlist", new { id = list.Id, drop = t.Id })); I("Go to Album", () => nav.ShowAlbum(t.AlbumId)); if (e.Of(t) is { } a) I("Go to " + a.Artist.Replace("_", "__"), () => nav.ShowBand(a.Artist)); I("Save a Copy…", () => Save(t)); Gap(); I("Replace with a New Song", () => e.Redo(t)); I("Delete Song…", () => e.Delete(t));
         }; m.Items.Add(new MenuItem()); return m;
     }
     static void Save(Track t)

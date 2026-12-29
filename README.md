@@ -6,7 +6,7 @@ A native music player for Mac and Windows, where Claude writes all the music.
 
 ![Musique: the playing record on the left in its sleeve's colours, the library on the right](docs/home.png)
 
-Pick five genres and answer a few questions. Claude plans an album for each, designs the sleeves, and writes the tracks as code. Recorded instruments, synths, drum machines and chopped breaks play them. The timeline is the whole song drawn as notes, and you click or drag it to seek. You can also play along: keys fall in time with the music, for 4, 5, 6 or 8 fingers. Every so often a wide special key comes down, and if you miss it the drums drop out until you catch the next one. Every band has a page where you can ask it for another album, or you can have a new band invented. Claude keeps writing a few tracks ahead of you, and what you love, skip and say shapes what comes next. Before it makes anything you ask for, it asks you at least three questions.
+Pick five or more of 150 genres and answer a few questions. Claude plans an album for each, designs the sleeves, and writes the tracks as code. Recorded instruments, synths, drum machines and chopped breaks play them. The timeline is the whole song drawn as notes, and you click or drag it to seek. You can also play along: keys fall in time with the music, for 4, 5, 6 or 8 fingers. Every so often a wide special key comes down, and if you miss it the drums drop out until you catch the next one. Every band has a page where you can ask it for another album, or you can have a new band invented. You can add songs to an album, swap one for a new one, or delete what you don't want to keep. Claude keeps writing a few tracks ahead of you, and what you love, skip and say shapes what comes next. Before it makes anything you ask for, it asks you at least three questions.
 
 | The notes, as they play | The code behind them |
 |---|---|
@@ -70,6 +70,7 @@ To rebuild the instruments from your own recordings instead, see `scripts/prepar
 | `server/prompts.mjs`, `server/genres.mjs` | What Claude is told about composing, planning and each genre |
 | `server/chart.mjs` | Makes the falling keys and the special keys from the notes of a finished track. No Claude needed |
 | `server/score.mjs` | The score language. A mistake costs a bar, never the song |
+| `server/players.mjs` | The musicians: how winds, strings, guitars, keys and drums phrase, lean on and leave each note |
 | `server/render.mjs`, `server/synth.mjs`, `server/audio.mjs` | Turn a score into an `.m4a` |
 
 Nothing leaves your computer except what Claude Code sends to Anthropic: your genres, taste notes, messages, and the titles and ratings of tracks.

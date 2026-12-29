@@ -112,6 +112,12 @@ sealed class Engine
     {
         var v = Track(t.Id)?.Rating == r ? 0 : r; if (Track(t.Id) is { } own) own.Rating = v; if (v == 1) Tell("Loved. Claude will take note"); Changed?.Invoke(); Send("rate", new { id = t.Id, rating = v });
     }
+    public void Redo(Track t) { Send("redo", new { id = t.Id }); Tell(Stopped == null ? "Claude is writing a new song in its place" : "Saved. Claude writes it as soon as it can"); }
+    public void More(Album a) { Send("more", new { album = a.Id }); Tell(Stopped == null ? $"Claude is writing another song for \"{a.Title}\"" : "Saved. Claude writes it as soon as it can"); }
+    /// Deleting is for good, so it always asks first.
+    static bool Sure(string what, string detail) => System.Windows.MessageBox.Show(App.Window, detail, what, System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.Cancel) == System.Windows.MessageBoxResult.OK;
+    public void Delete(Track t) { if (Sure("Delete Song", $"Delete \"{t.Title}\"? {(Songs(t.AlbumId).Length == 1 ? $"It's the last song on \"{Of(t)?.Title}\", so the album goes too. " : "")}This can't be undone.")) Send("remove", new { id = t.Id }); }
+    public void Delete(Album a) { var n = Songs(a.Id).Length; if (Sure("Delete Album", $"Delete \"{a.Title}\" and its {(n == 1 ? "song" : $"{n} songs")}? This can't be undone.")) Send("remove", new { album = a.Id }); }
     public void Write(Track t) { Send("write", new { id = t.Id }); Tell($"\"{t.Title}\" is next in line"); }
     public void Add(string track, string? list) { if (list == null) Send("playlist", new { add = track }); else Send("playlist", new { id = list, add = track }); Tell("Added"); }
 

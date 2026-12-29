@@ -10,9 +10,9 @@ record Track
     public string Id { get; init; } = ""; public string AlbumId { get; init; } = ""; public double N { get; init; } public string Title { get; init; } = ""; public string Status { get; init; } = "";
     public int Plays { get; init; } public int Skips { get; init; } public int Rating { get; set; }
     public double? Duration { get; init; } public double? Bpm { get; init; } public string? Key { get; init; } public string? Meter { get; init; } public string? About { get; init; } public string[]? Insts { get; init; }
-    public bool? Drums { get; init; } public double? ReadyAt { get; init; } public double? Last { get; init; } public int? Keys { get; init; } public bool? KeysFailed { get; init; }
+    public bool? Drums { get; init; } public double? ReadyAt { get; init; } public double? Last { get; init; } public int? Keys { get; init; } public bool? KeysFailed { get; init; } public bool? Open { get; init; } public string? Replaces { get; init; }
     [JsonIgnore] public bool Ready => Status == "ready";
-    [JsonIgnore] public bool Fresh => Ready && Plays == 0 && Skips == 0 && Rating != -1;
+    [JsonIgnore] public bool Fresh => Ready && Plays == 0 && Skips == 0 && Last == null && Rating != -1;
     [JsonIgnore] public string[] Instruments => (Insts ?? []).Select(i => i.Replace('_', ' ')).ToArray();
 }
 record Album { public string Id { get; init; } = ""; public string Title { get; init; } = ""; public string Artist { get; init; } = ""; public string Genre { get; init; } = ""; public string About { get; init; } = ""; public string[] Palette { get; init; } = []; public double At { get; init; } public string? Band { get; init; } }
@@ -27,7 +27,7 @@ record Usage { public record W { public double Used { get; init; } public double
 record Prefs { public string[] Genres { get; init; } = []; public bool Onboarded { get; init; } public string Model { get; init; } = "opus"; public int Ahead { get; init; } public double Cap { get; init; } public double Budget { get; init; } public bool Paused { get; init; } }
 record Auth { public bool Installed { get; init; } public bool SignedIn { get; init; } public string? Account { get; init; } public string? Plan { get; init; } public string? Step { get; init; } public string Problem { get; init; } = ""; public bool Plans { get; init; } }
 record Pending { public record Question { public string Q { get; init; } = ""; public string[] Options { get; init; } = []; } public string Id { get; init; } = ""; public string Kind { get; init; } = ""; public string? Request { get; init; } public string? Artist { get; init; } public Question[] Questions { get; init; } = []; }
-record Genre { public string Name { get; init; } = ""; public string About { get; init; } = ""; }
+record Genre { public string Group { get; init; } = ""; public string Name { get; init; } = ""; public string About { get; init; } = ""; }
 record Library
 {
     public Prefs Settings { get; init; } = new(); public string Taste { get; init; } = ""; public Usage? Usage { get; init; } public Album[] Albums { get; init; } = []; public Track[] Tracks { get; init; } = []; public Playlist[] Playlists { get; init; } = []; public ChatLine[] Chat { get; init; } = [];
@@ -73,7 +73,7 @@ static class Say
 {
     public static string Clock(double? s) => s is not { } v || !double.IsFinite(v) ? "" : $"{(int)v / 60}:{(int)v % 60:00}";
     /// Genres are stored in lower case; this is how they're written out.
-    public static string Named(string g) => g switch { "uk garage" => "UK garage", "idm" => "IDM", "southeast asian" => "Southeast Asian", "" => "", _ => char.ToUpper(g[0]) + g[1..] };
+    public static string Named(string g) => g switch { "uk garage" => "UK garage", "idm" => "IDM", "r&b" => "R&B", "new orleans brass" => "New Orleans brass", "southeast asian" => "Southeast Asian", "" => "", _ => char.ToUpper(g[0]) + g[1..] };
     public static string Percent(double v) => (v * 100).ToString("0.0") + "%";
     public static string Money(double v) => "$" + v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 }

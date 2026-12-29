@@ -11,7 +11,7 @@ namespace Musique;
 sealed class Player
 {
     readonly Engine engine; readonly Deck deck = new(); readonly DispatcherTimer timer; Listening? listening; SystemMediaTransportControls? system;
-    List<string> queue = []; int index; bool mix, counted = true, want, shuffle = Keep.Get("shuffle", false); double volume = Keep.Get("volume", 0.85), start; int load; string? loaded; (string Id, Task<short[]> Sound)? upcoming; int saved;
+    List<string> queue = []; int index; bool mix, fresh, counted = true, want, shuffle = Keep.Get("shuffle", false); double volume = Keep.Get("volume", 0.85), start; int load; string? loaded; (string Id, Task<short[]> Sound)? upcoming; int saved;
     /// The track, the queue or whether it's playing changed. Where it is in the song isn't announced; ask for Time.
     public event Action? Changed;
     /// Set while the keys are being played: the player stays quiet, and anything that would start it pauses the game instead.
@@ -23,7 +23,7 @@ sealed class Player
     public Player(Engine e)
     {
         engine = e; deck.Volume = Level; timer = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Normal, (_, _) => Tick(), Dispatcher.CurrentDispatcher); timer.Stop();
-        e.Ready += () => { if (mix) Extend(); if (Track == null) Prepare(); };
+        e.Ready += () => { if (mix) Extend(); if (Track == null) Prepare(); }; e.Changed += Tidy;
     }
     float Level => Entry.Testing ? 0 : (float)(volume * volume);
     public string? Id => index >= 0 && index < queue.Count ? queue[index] : null;
@@ -42,13 +42,13 @@ sealed class Player
     public void ScrubCancel() { var had = Scrub != null; Scrub = null; scrubbing = null; if (had) Changed?.Invoke(); }
 
     /// Puts something new on the deck, ready to play.
-    void Prepare() { var q = (engine.Fresh.Length == 0 ? Favourites : engine.Fresh).Select(t => t.Id).ToList(); if (q.Count == 0) return; queue = q; index = 0; mix = true; Load(false); }
+    void Prepare() { var q = (engine.Fresh.Length == 0 ? Favourites : engine.Fresh).Select(t => t.Id).ToList(); if (q.Count == 0) return; queue = q; index = 0; mix = true; fresh = false; Load(false); }
     public void Restore()
     {
         var all = Keep.Get("queue", Array.Empty<string>()); var i = Keep.Get("index", 0); if (i < 0 || i >= all.Length || engine.Track(all[i])?.Ready != true) { Prepare(); return; }
-        var now = all[i]; queue = all.Where(t => engine.Track(t)?.Ready == true).ToList(); index = Math.Max(0, queue.IndexOf(now)); mix = Keep.Get("mix", false); Load(false, Keep.Get("at", 0.0));
+        var now = all[i]; queue = all.Where(t => engine.Track(t)?.Ready == true).ToList(); index = Math.Max(0, queue.IndexOf(now)); mix = Keep.Get("mix", false); fresh = Keep.Get("new", false); Load(false, Keep.Get("at", 0.0));
     }
-    void Save() { if (Entry.Testing) return; var cut = Math.Max(0, index - 100); Keep.Set("queue", queue.Skip(cut).ToArray()); Keep.Set("index", index - cut); Keep.Set("at", Time); Keep.Set("mix", mix); }
+    void Save() { if (Entry.Testing) return; var cut = Math.Max(0, index - 100); Keep.Set("queue", queue.Skip(cut).ToArray()); Keep.Set("index", index - cut); Keep.Set("at", Time); Keep.Set("mix", mix); Keep.Set("new", fresh); }
 
     async void Load(bool play = true, double from = 0)
     {
@@ -68,20 +68,35 @@ sealed class Player
         if (!counted && now > Length * 0.6) { counted = true; engine.Send("played", new { id = t.Id, done = true }); }
         if ((int)now % 5 == 0 && (int)now != saved) { saved = (int)now; Save(); Info(); } if (deck.Ended) Skip(true);
     }
-    void Leave() { if (!counted && Track is { } t && Time > 2 && Time < Length * 0.35) engine.Send("played", new { id = t.Id, done = false }); counted = true; }
+    /// Every song that was started is reported once: finished, skipped early, or left partway, so it never comes back as unheard.
+    void Leave(bool ended = false) { if (!counted && Track is { } t && (ended || Time > 2)) engine.Send("played", new { id = t.Id, done = ended ? true : Time < Length * 0.35 ? false : (bool?)null }); counted = true; }
 
-    public void Play(IEnumerable<string> ids, string? first = null, bool mixed = false)
+    public void Play(IEnumerable<string> ids, string? first = null, bool mixed = false, bool only = false)
     {
         if (Held is { } h) { h(); return; } var q = ids.Where(i => engine.Track(i)?.Ready == true).ToList(); if (q.Count == 0) { engine.Tell("Nothing written here yet"); return; }
         Leave(); var at = first == null ? 0 : Math.Max(0, q.IndexOf(first)); if (shuffle && !mixed && q.Count > 1) { var a = q.ToArray(); Random.Shared.Shuffle(a); if (first != null) { var f = q[at]; a = [f, .. a.Where(x => x != f)]; } q = [.. a]; at = 0; }
-        queue = q; index = at; mix = mixed; Load();
+        queue = q; index = at; mix = mixed; fresh = only; Load();
     }
     Track[] Favourites => engine.ReadyTracks.Where(t => t.Rating != -1).OrderByDescending(t => t.Rating).ThenBy(t => t.Last ?? 0).ToArray();
     public void StartMix() { var f = engine.Fresh; Play((f.Length == 0 ? Favourites : f).Select(t => t.Id), null, true); }
+    /// Only what hasn't been heard, each song once. New ones join as they're written, and then it stops. A song already playing carries on.
+    public void PlayNew()
+    {
+        if (Held is { } h) { h(); return; } var f = engine.Fresh.Select(t => t.Id).ToList(); if (Id is not { } id || !f.Contains(id) || loaded != id) { Play(f, null, true, true); return; }
+        queue = [id, .. f.Where(i => i != id)]; index = 0; mix = fresh = true; upcoming = null; if (want) { Save(); Changed?.Invoke(); } else Toggle();
+    }
+    /// Songs deleted from the library leave the queue. One that was regenerated is followed by its replacement, in the same place.
+    void Tidy()
+    {
+        if (queue.Count == 0 || queue.All(i => engine.Track(i) != null)) return; var made = engine.ReadyTracks.Where(t => t.Replaces != null).GroupBy(t => t.Replaces!).ToDictionary(g => g.Key, g => g.First().Id);
+        var was = Id; var now = queue.Select(i => engine.Track(i) != null ? i : made.GetValueOrDefault(i)).ToList(); var here = index < now.Count ? now[index] : null; var at = now.Take(index).Count(i => i != null);
+        queue = now.OfType<string>().ToList(); index = at; upcoming = null; if (here == was) { Save(); Changed?.Invoke(); return; }
+        counted = true; if (Id != null) { Load(want && Held == null); return; } load++; deck.Pause(); loaded = null; want = false; Timeline = null; queue = []; index = 0; Prepare(); Info(); Changed?.Invoke();
+    }
     void Extend()
     {
         var have = queue.Skip(Math.Max(0, index - 20)).ToHashSet(); var more = engine.Fresh.Select(t => t.Id).Where(i => !have.Contains(i)).ToList();
-        if (more.Count == 0 && index >= queue.Count - 1) { var recent = queue.TakeLast(Math.Max(1, Math.Min(8, engine.ReadyTracks.Length - 1))).ToHashSet(); more = Favourites.Select(t => t.Id).Where(i => !recent.Contains(i)).Take(5).ToList(); }
+        if (more.Count == 0 && !fresh && index >= queue.Count - 1) { var recent = queue.TakeLast(Math.Max(1, Math.Min(8, engine.ReadyTracks.Length - 1))).ToHashSet(); more = Favourites.Select(t => t.Id).Where(i => !recent.Contains(i)).Take(5).ToList(); }
         queue.AddRange(more);
     }
     public void Toggle()
@@ -91,8 +106,8 @@ sealed class Player
     }
     public void Skip(bool auto = false)
     {
-        if (Held is { } h) { h(); return; } if (!auto) Leave(); Extend();
-        if (index + 1 < queue.Count) { index++; Load(); } else { deck.Pause(); deck.Seek(0); want = false; Info(); engine.Tell("That's everything written so far"); Changed?.Invoke(); }
+        if (Held is { } h) { h(); return; } Leave(auto); Extend();
+        if (index + 1 < queue.Count) { index++; Load(); } else { deck.Pause(); deck.Seek(0); want = false; Info(); engine.Tell(fresh ? "That's everything new. Claude is writing more" : "That's everything written so far"); Changed?.Invoke(); }
     }
     public void Back() { if (Held is { } h) { h(); return; } if (Time > 4 || index == 0) Seek(0); else { Leave(); index--; Load(); } }
     public void Jump(int i) { if (Held is { } h) { h(); return; } if (i < 0 || i >= queue.Count) return; Leave(); index = i; Load(); }

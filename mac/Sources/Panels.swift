@@ -50,19 +50,19 @@ struct Questions: View {
                     Text(q.q).font(.ui(big ? 19 : 15, .bold)).fixedSize(horizontal: false, vertical: true)
                     Flow(dx: 6, dy: 6) {
                         ForEach(q.options + ["You decide"], id: \.self) { o in let on = answer(i) == o
-                            Button { picks[i] = on ? nil : o; own[i] = nil } label: { Text(o).font(.ui(big ? 15 : 14, .medium)).multilineTextAlignment(.leading).padding(.horizontal, big ? 13 : 9).padding(.vertical, big ? 8 : 5).background { if on { Rectangle() } else { Rectangle().strokeBorder(lineWidth: 1.5).opacity(0.3) } }.foregroundStyle(on ? AnyShapeStyle(back) : AnyShapeStyle(.foreground)) }.buttonStyle(Plain(hover: nil)).accessibilityAddTraits(on ? .isSelected : [])
+                            Button { picks[i] = on ? nil : o; own[i] = nil } label: { Text(o).font(.ui(big ? 15 : 14, .medium)).foregroundStyle(on ? AnyShapeStyle(back) : AnyShapeStyle(.foreground)).multilineTextAlignment(.leading).padding(.horizontal, big ? 13 : 9).padding(.vertical, big ? 8 : 5).background { if on { Rectangle() } else { Rectangle().strokeBorder(lineWidth: 1.5).opacity(0.3) } } }.buttonStyle(Plain(hover: nil)).accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
                     TextField("", text: Binding(get: { own[i] ?? "" }, set: { own[i] = $0 }), prompt: Text("Or in your own words").foregroundStyle(.foreground.opacity(0.65))).textFieldStyle(.plain).font(.ui(big ? 15 : 14)).padding(.vertical, 4).frame(maxWidth: big ? 420 : .infinity).overlay(alignment: .bottom) { Rectangle().opacity(0.3).frame(height: 1) }.accessibilityLabel(q.q)
                 } } }.frame(maxWidth: .infinity, alignment: .leading) }
             Button(left == 0 ? action : "\(left) more to answer") { done(pending.questions.indices.map(answer)) }.buttonStyle(Solid(text: back, size: big ? 16 : 14)).disabled(left > 0)
-        }
+        }.onAppear { if Snapshots.testing { picks[0] = pending.questions.first?.options.first } } // so the pictures show a chosen answer too
     }
 }
 
 /// Onboarding, set like a sleeve: one flat colour and very large type.
 struct Welcome: View {
-    @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav; let lib: Library; @State private var picks: [String] = []; @State private var over: String?
+    @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav; let lib: Library; @State private var picks: [String] = []; @State private var over: String?; @State private var find = ""
     static let red = Color(hex: "#c92c17"), cream = Color(hex: "#fff6e8")
     var body: some View {
         Group { if nav.account || !lib.auth.signedIn && !lib.settings.onboarded { sign } else if lib.auth.step == "asking" || lib.auth.step == "noting" { think } else if let p = lib.pending, p.kind == "genres" { asked(p) } else { pick } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Self.red).foregroundStyle(Self.cream).font(.ui(16)).ignoresSafeArea().environment(\.colorScheme, .dark)
@@ -107,15 +107,25 @@ struct Welcome: View {
             quiet("Back to Genres") { engine.send("unask") }.padding(.top, 16)
         }.tint(Self.cream).padding(.horizontal, 52).padding(.top, 48).padding(.bottom, 30)
     }
+    /// The genres under their headings, narrowed by what's typed.
+    private var found: [(String, [Genre])] {
+        let q = find.trimmingCharacters(in: .whitespaces).lowercased(), hits = lib.genres.filter { q.isEmpty || "\($0.name) \($0.group ?? "") \($0.about)".lowercased().folding(options: .diacriticInsensitive, locale: nil).contains(q.folding(options: .diacriticInsensitive, locale: nil)) }
+        var out: [(String, [Genre])] = []; for g in hits { if out.last?.0 == g.group ?? "" { out[out.count - 1].1.append(g) } else { out.append((g.group ?? "", [g])) } }; return out
+    }
     var pick: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView { VStack(alignment: .leading, spacing: 0) {
-                Title("Pick five", 84); Text("Claude asks you a few questions, then plans an album for each.").font(.ui(17)).padding(.bottom, 24)
-                Flow(dx: 6, dy: 6) { ForEach(lib.genres) { g in let on = picks.contains(g.name)
-                    Button { if on { picks.removeAll { $0 == g.name } } else if picks.count < 5 { picks.append(g.name) } else { engine.say("That's five. Take one away first") } } label: { Text(named(g.name)).font(.ui(27, .show)).padding(.horizontal, 12).padding(.vertical, 5).background(on ? Self.cream : .clear).foregroundStyle(on ? Self.red : Self.cream) }.buttonStyle(Plain(hover: nil)).onHover { if $0 { over = g.name } }.help(g.about).accessibilityAddTraits(on ? .isSelected : []) } }.padding(.leading, -12)
+                Title("Pick five or more", 84); Text("Claude asks you a few questions, then plans an album for each.").font(.ui(17)).padding(.bottom, 24)
+                TextField("", text: $find, prompt: Text("Find a genre").foregroundStyle(Self.cream.opacity(0.65))).textFieldStyle(.plain).font(.ui(17, .medium)).tint(Self.cream).frame(maxWidth: 320).padding(.bottom, 6).overlay(alignment: .bottom) { Rectangle().opacity(0.5).frame(height: 1) }.padding(.bottom, 22)
+                let shown = found; if shown.isEmpty { Text("Nothing by that name. Pick something close, and tell Claude what you meant in the questions that follow.").font(.ui(17, .medium)).frame(maxWidth: 480, alignment: .leading) }
+                ForEach(shown, id: \.0) { group, genres in
+                    Text(group).font(.ui(15, .bold)).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                    Flow(dx: 4, dy: 2) { ForEach(genres) { g in let on = picks.contains(g.name)
+                        Button { if on { picks.removeAll { $0 == g.name } } else { picks.append(g.name) } } label: { Text(named(g.name)).font(.ui(23, .show)).padding(.horizontal, 10).padding(.vertical, 4).background(on ? Self.cream : .clear).foregroundStyle(on ? Self.red : Self.cream) }.buttonStyle(Plain(hover: nil)).onHover { if $0 { over = g.name } }.help(g.about).accessibilityAddTraits(on ? .isSelected : []) } }.padding(.leading, -10).padding(.bottom, 22)
+                }
             }.padding(.horizontal, 52).padding(.top, 48).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading) }
-            HStack { Text(lib.genres.first { $0.name == over }?.about ?? (picks.isEmpty ? "Point at a genre to see what it means here." : picks.map(named).joined(separator: ", "))).font(.ui(16, .medium)); Spacer(); if nav.regenre { quiet("Cancel") { nav.regenre = false }.padding(.trailing, 20) }
-                cta(picks.count == 5 ? "Next" : "\(5 - picks.count) more", picks.count != 5) { Task { let g = picks; nav.regenre = false; await engine.post("genres", ["genres": g]) } } }.padding(.horizontal, 52).frame(height: 84).overlay(alignment: .top) { Rectangle().opacity(0.35).frame(height: 1) }
+            HStack { Text(lib.genres.first { $0.name == over }?.about ?? (picks.isEmpty ? "Point at a genre to see what it means here." : picks.map(named).joined(separator: ", "))).font(.ui(16, .medium)).lineLimit(3).minimumScaleFactor(0.7); Spacer(minLength: 24); if nav.regenre { quiet("Cancel") { nav.regenre = false }.padding(.trailing, 20) }
+                cta(picks.count >= 5 ? "Next" : "\(5 - picks.count) more", picks.count < 5) { Task { let g = picks; nav.regenre = false; await engine.post("genres", ["genres": g]) } } }.padding(.horizontal, 52).frame(height: 84).overlay(alignment: .top) { Rectangle().opacity(0.35).frame(height: 1) }
         }.onAppear { if picks.isEmpty { picks = lib.settings.genres } }
     }
 }

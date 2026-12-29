@@ -10,9 +10,19 @@ import SwiftUI
         func wait(_ what: String, _ s: Double, _ ok: () -> Bool) { let end = Date().addingTimeInterval(s); while !ok(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }; let good = ok(); print(good ? "ok  " : "FAIL", what); if !good { e.stop(); exit(1) } }
         Task { await e.run() }
         wait("the app starts its engine and reads the library", 20) { e.lib != nil && e.ready.count > 1 }
+        let unheard = e.fresh.map(\.id); if unheard.count > 1 {
+            var heard: [String] = []; p.playNew(); wait("Play Unheard starts", 5) { p.playing && p.time > 0.2 }; p.seek(20); p.playNew(); let kept = p.time > 19
+            while p.playing, heard.count < unheard.count + 3 { let now = p.id!, at = p.queue.count - p.next.count; heard.append(now); p.seek(p.length - 0.6); wait("  it moves on", 6) { !p.playing || p.queue.count - p.next.count != at } }
+            print(heard == unheard && kept ? "ok   Play Unheard plays all \(unheard.count) once each, then stops, and doesn't restart a song" : "FAIL Play Unheard played \(heard), expected \(unheard), carried on: \(kept)")
+        }
         p.cue(e.ready[0].id, at: 0); let first = p.id; p.toggle(); wait("a track plays", 5) { p.playing && p.time > 0.4 }
         p.seek(p.length - 1); wait("the next one follows by itself", 6) { p.id != first && p.playing && p.time > 0.4 }
         p.toggle(); let at = p.time; RunLoop.main.run(until: Date().addingTimeInterval(0.4)); print(!p.playing && abs(p.time - at) < 0.05 ? "ok   pause holds its place" : "FAIL pause")
+        // A deleted song leaves the queue, and a regenerated one is followed by its replacement. Only the app's own copy of the library changes.
+        if let whole = e.lib, e.ready.count > 3 {
+            p.cue(e.ready[0].id, at: 3); let a = p.queue[0], b = p.queue[1], c = p.queue[2]; var l = whole; l.tracks.removeAll { $0.id == a }; e.set(l); let moved = p.id == b && !p.queue.contains(a) && !p.playing
+            l.tracks.removeAll { $0.id == b }; if let i = l.tracks.firstIndex(where: { $0.id == c }) { l.tracks[i].replaces = b }; e.set(l); print(moved && p.id == c ? "ok   deleted and regenerated songs leave the queue cleanly" : "FAIL deleted songs: \(moved), \(p.id ?? "none")"); e.set(whole); p.cue(first, at: 0)
+        }
         // Real mouse events, sent to the whole window. It's transparent, off screen and never takes focus.
         final class Hidden: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
         let host = NSHostingView(rootView: RootView().wired()), win = Hidden(contentRect: NSRect(x: -6000, y: -6000, width: 1200, height: 800), styleMask: [.borderless], backing: .buffered, defer: false); win.contentView = host; win.isReleasedWhenClosed = false; win.alphaValue = 0; win.orderBack(nil)

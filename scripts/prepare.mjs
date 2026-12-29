@@ -66,6 +66,7 @@ async function convert(file, dst, kind) {
 }
 const jobs = [];
 for (const [id, d] of [...Object.entries(MELODIC), ...Object.entries(DRUMS).map(([k, v]) => [k, { ...v, kind: 'drum' }])]) {
+  if (d.from) continue; // plays another instrument's recordings
   const files = fs.readdirSync(path.join(SRC, d.dir)).filter(f => /\.(wav|flac)$/i.test(f) && (!d.match || d.match.test(f))).sort();
   if (!files.length) { console.error('NO FILES', id); continue; }
   fs.mkdirSync(path.join(OUT, id), { recursive: true });

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; mkdir "$T/icon.iconset"
 swiftc -O scripts/icon/draw.swift -o "$T/draw"
-one() { python3 scripts/icon/shelf.py "$1" "$2" "$T/one.svg"; "$T/draw" "$T/one.svg" "$3" "$2"; }
+one() { python3 scripts/icon/climb.py "$1" "$2" "$T/one.svg"; "$T/draw" "$T/one.svg" "$3" "$2"; }
 for z in 16 32 128 256 512; do one mac $z "$T/icon.iconset/icon_${z}x$z.png"; one mac $((z * 2)) "$T/icon.iconset/icon_${z}x$z@2x.png"; done; iconutil -c icns "$T/icon.iconset" -o mac/icon.icns
 for z in 16 20 24 32 40 48 64 128 256; do one win $z "$T/$z.png"; done
 python3 - "$T" <<'P'

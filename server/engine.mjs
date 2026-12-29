@@ -2,7 +2,7 @@
 import { chart, CHART } from './chart.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import { Worker } from 'node:worker_threads';
 import { db, changed, id, track, album, dir, cover } from './store.mjs';
-import { ask, LimitError } from './claude.mjs'; import { COMPOSER, PLANNER, TALK, CURATOR, INTERVIEW, ALBUM_TALK, NOTES } from './prompts.mjs';
+import { ask, LimitError } from './claude.mjs'; import { COMPOSER, PLANNER, TALK, CURATOR, INTERVIEW, ALBUM_TALK, NOTES, NAMES } from './prompts.mjs';
 import { parseScore, countNotes } from './score.mjs'; import { GENRES } from './genres.mjs';
 
 export const live = { listeners: 0, jobs: {}, pausedUntil: 0, note: '', auth: { installed: true, signedIn: false, account: null, plan: null }, step: null, problem: '' };
@@ -43,7 +43,7 @@ function bandFile(name) {
 }
 async function planAlbum(job, { genre, brief, artist }) {
   const known = GENRES.find(g => g.name === genre), about = known?.how || known?.about; const own = artist ? bandAlbums(artist) : [], recent = db.albums.filter(a => a.artist !== artist).slice(-14).map(a => `"${a.title}" by ${a.artist}, ${a.genre}, background ${a.palette[0]}`);
-  const prompt = [genre ? `Plan an album. Genre: ${genre}${about ? ` (${about})` : ''}.` : 'Plan an album.', own.length && `This is the next record by a band already in the library. Keep the name exactly "${artist}". A listener should know them within ten seconds: same line-up at the core, same habits, same sense of humour. Give them a new subject, new hooks and one thing they haven't tried.\n${bandFile(artist)}\n\nTheir last sleeve is below. Design the new one as its sibling, by the same hand: the same tradition, lettering and way of using shapes, with a different subject, composition and background colour.\n${fs.readFileSync(cover(own.at(-1).id), 'utf8').slice(0, 6000)}`, !own.length && brief && !genre && 'This is a new band, unlike the others in the library. Pick one genre, from the listener\'s list unless their request points elsewhere, and name it plainly.', brief && `The listener asked for: ${brief}`, guidance(), recent.length && `Already in the library, so make this one clearly different in name, idea and sleeve: ${recent.join('; ')}.`].filter(Boolean).join('\n\n');
+  const prompt = [genre ? `Plan an album. Genre: ${genre}${about ? ` (${about})` : ''}.` : 'Plan an album.', own.length && `This is the next record by a band already in the library. Keep the name exactly "${artist}". A listener should know them within ten seconds: same line-up at the core, same habits, same sense of humour. Give them a new subject, new hooks and one thing they haven't tried.\n${bandFile(artist)}\n\nTheir last sleeve is below. Design the new one as its sibling, by the same hand: the same tradition, lettering and way of using shapes, with a different subject, composition and background colour.\n${fs.readFileSync(cover(own.at(-1).id), 'utf8').slice(0, 6000)}`, !own.length && brief && !genre && 'This is a new band, unlike the others in the library. Pick one genre, from the listener\'s list unless their request points elsewhere, and name it plainly.', brief && `The listener asked for: ${brief}`, guidance(), recent.length && `Already in the library, so make this one clearly different in idea and sleeve. Don't take these as a model for names, which follow your own rules: ${recent.join('; ')}.`].filter(Boolean).join('\n\n');
   const r = await ask({ system: PLANNER, prompt, model: db.settings.model, effort: 'medium', onUsage, onCost, signal: job.ctl.signal });
   const j = jsonIn(/<album>([\s\S]*?)<\/album>/.exec(r.text)?.[1] || ''); if (!j.title || !Array.isArray(j.tracks) || !j.tracks.length) throw new Error('The album plan came back incomplete');
   const hex = (j.palette || []).filter(c => /^#[\da-f]{6}$/i.test(c)); while (hex.length < 3) hex.push(['#20242c', '#e9e4da', '#e2552b'][hex.length]);
@@ -54,24 +54,43 @@ async function planAlbum(job, { genre, brief, artist }) {
 }
 const renderScore = (text, out, only) => new Promise((ok, no) => { const w = new Worker(new URL('./render.mjs', import.meta.url), { workerData: { text, out, only } }); w.once('message', m => m.error ? no(new Error(m.error)) : ok(m)); w.once('error', no); w.once('exit', c => c && no(new Error('Rendering stopped'))); });
 async function writeTrack(job, t) {
-  const a = album(t.albumId), from = t.from && track(t.from); t.status = 'writing'; changed();
+  const a = album(t.albumId), from = t.from && track(t.from), gone = t.replaces && track(t.replaces); t.status = 'writing'; changed();
   const sibs = db.tracks.filter(s => s.albumId === a.id && s.key && s.id !== t.id).map(label), last = db.tracks.filter(s => s.status === 'ready').slice(-10).map(label);
-  let prompt = [from ? 'Rework this existing track. Keep its identity, change what is asked, and output the whole new score.' : 'Write this track.', `Album: "${a.title}" by ${a.artist}. ${a.about}`, a.band && `The band: ${a.band}`, bandAlbums(a.artist).length > 1 && `Their other tracks, so it sounds like the same band without repeating a tune: ${db.tracks.filter(s => s.key && s.albumId !== a.id && album(s.albumId)?.artist === a.artist).slice(-8).map(label).join('; ')}.`, `Genre: ${a.genre}${GENRES.find(g => g.name === a.genre)?.how ? `. ${GENRES.find(g => g.name === a.genre).how}` : ''}`, `Title: ${t.title}`, `Brief: ${t.brief}`, guidance(), !from && last.length && `Recent tracks, so find a different key, groove and hook: ${last.join('; ')}.`, sibs.length && `Already on this album: ${sibs.join('; ')}.`, from && `The existing score:\n${fs.readFileSync(path.join(dir(from.id), 'score.txt'), 'utf8')}`].filter(Boolean).join('\n\n');
+  let prompt = [from ? 'Rework this existing track. Keep its identity, change what is asked, and output the whole new score.' : 'Write this track.', `Album: "${a.title}" by ${a.artist}. ${a.about}`, a.band && `The band: ${a.band}`, bandAlbums(a.artist).length > 1 && `Their other tracks, so it sounds like the same band without repeating a tune: ${db.tracks.filter(s => s.key && s.albumId !== a.id && album(s.albumId)?.artist === a.artist).slice(-8).map(label).join('; ')}.`, `Genre: ${a.genre}${GENRES.find(g => g.name === a.genre)?.how ? `. ${GENRES.find(g => g.name === a.genre).how}` : ''}`, t.open ? `This is a new song for a finished album. Decide its idea and its title yourself, and put the title on the title line. It belongs with the others but takes a role none of them has: another tempo, key, groove, lead instrument and hook.${gone ? ` It takes the place of ${label(gone)}, which the listener didn't want to keep, so share nothing with that one.` : ''}\n${NAMES}\nNames already used: ${db.tracks.filter(x => x !== t && !x.open).slice(-40).map(x => x.title).join('; ')}.` : `Title: ${t.title}\nBrief: ${t.brief}`, guidance(), !from && last.length && `Recent tracks, so find a different key, groove and hook: ${last.join('; ')}.`, sibs.length && `Already on this album: ${sibs.join('; ')}.`, from && `The existing score:\n${fs.readFileSync(path.join(dir(from.id), 'score.txt'), 'utf8')}`].filter(Boolean).join('\n\n');
   let sent = 0;
   const onText = text => { const now = Date.now(); if (now - sent < 350) return; sent = now; const s = parseScore(text, { partial: true }); job.view = { ...job.view, stage: 'writing', notes: countNotes(s), code: text.split('\n').slice(-9).join('\n').slice(-900) }; emit('job', job.view); };
-  let text, score;
+  let text, score, first;
   for (let go = 0; ; go++) {
     const r = await ask({ system: COMPOSER, prompt, model: db.settings.model, effort: 'medium', onText, onUsage, onCost, signal: job.ctl.signal });
     text = r.text.replace(/^```\w*\n?|```\s*$/g, '').trim(); score = parseScore(text); t.model = r.model; t.tokens = (t.tokens || 0) + (r.tokens || 0);
-    if (score.duration > 45 && score.duration < 480 && countNotes(score) > 80) break;
+    const fine = score.duration > 45 && score.duration < 480 && countNotes(score) > 80, lost = score.warnings.filter(w => /can't read|divide the bar|too long|unknown note/.test(w));
+    if (fine && (go || lost.length <= 6)) break; if (go && first) { ({ text, score } = first); break; }
+    if (fine) { first = { text, score }; prompt += `\n\nYour last attempt had bars that don't add up, so notes were lost and parts fell out of time:\n${lost.slice(0, 14).join('\n')}\nHere it is. Output the whole score again with every bar counted out correctly.\n${text}`; continue; }
     if (go) throw new Error(`The score wasn't playable (${countNotes(score)} notes, ${Math.round(score.duration)} seconds)`);
     prompt += `\n\nYour last attempt came to ${countNotes(score)} notes over ${Math.round(score.duration)} seconds. Problems: ${score.warnings.slice(0, 8).join('; ') || 'length'}. Write the full score again, two to three and a half minutes long.`;
   }
-  job.view = { ...job.view, stage: 'recording' }; emit('job', job.view);
+  if (!track(t.id)) return; job.view = { ...job.view, stage: 'recording' }; emit('job', job.view);
   fs.mkdirSync(dir(t.id), { recursive: true }); fs.writeFileSync(path.join(dir(t.id), 'score.txt'), text);
-  const r = await renderScore(text, path.join(dir(t.id), 'audio.m4a')); fs.writeFileSync(path.join(dir(t.id), 'timeline.json'), JSON.stringify(r.timeline)); saveChart(t, r.timeline);
-  Object.assign(t, { status: 'ready', duration: r.timeline.duration, bpm: score.meta.bpm, key: score.meta.key, meter: score.meta.meter, about: score.meta.about, insts: [...new Set(score.tracks.filter(x => !x.drum).map(x => x.inst))], drums: score.tracks.some(x => x.drum), warnings: r.warnings.length, readyAt: Date.now() }); changed();
+  const r = await renderScore(text, path.join(dir(t.id), 'audio.m4a')); if (!track(t.id)) return fs.rmSync(dir(t.id), { recursive: true, force: true }); fs.writeFileSync(path.join(dir(t.id), 'timeline.json'), JSON.stringify(r.timeline)); saveChart(t, r.timeline);
+  Object.assign(t, { status: 'ready', duration: r.timeline.duration, bpm: score.meta.bpm, key: score.meta.key, meter: score.meta.meter, about: score.meta.about, insts: [...new Set(score.tracks.filter(x => !x.drum).map(x => x.inst))], drums: score.tracks.some(x => x.drum), warnings: r.warnings.length, readyAt: Date.now() });
+  if (t.open) { t.title = str(score.meta.title, 80) || 'Untitled'; delete t.open; } if (gone && track(gone.id)) { for (const p of db.playlists) p.tracks = p.tracks.map(i => i === gone.id ? t.id : i); t.n = gone.n; removeTrack(gone.id); } changed();
   emit('ready', { id: t.id });
+}
+/** A song Claude makes up from scratch for an album that already exists: one more, or one in place of another, which stays until the new one is ready. */
+export function another(a, gone) {
+  const waiting = gone && db.tracks.find(x => x.replaces === gone.id); if (waiting) { if (waiting.status === 'failed') { waiting.status = 'planned'; waiting.tries = 0; } want(waiting.id); return waiting; }
+  const x = { id: id(), albumId: a.id, n: gone ? gone.n + .01 : Math.floor(Math.max(0, ...db.tracks.filter(t => t.albumId === a.id).map(t => t.n))) + 1, title: gone ? `Replacing ${gone.title}` : 'New song', brief: '', open: true, ...(gone && { replaces: gone.id }), status: 'planned', plays: 0, skips: 0, rating: 0, at: Date.now() };
+  db.tracks.push(x); changed(); want(x.id); return x;
+}
+/** Deletes a song for good, stopping it first if it's being written. An album goes with its last song. */
+export function removeTrack(i) {
+  const t = track(i); if (!t) return; live.jobs[i]?.ctl.abort(); db.tracks = db.tracks.filter(x => x !== t); for (const p of db.playlists) p.tracks = p.tracks.filter(x => x !== i);
+  db.playlists = db.playlists.filter(p => p.tracks.length || p.by === 'you'); fs.rmSync(dir(i), { recursive: true, force: true }); if (!db.tracks.some(x => x.albumId === t.albumId)) removeAlbum(t.albumId); changed();
+}
+/** Deletes an album, its songs and its sleeve. Its genre isn't planned again straight away, as a missing one would be. */
+export function removeAlbum(i) {
+  const a = album(i); if (!a) return; db.albums = db.albums.filter(x => x !== a); if (!db.closed.includes(a.genre)) db.closed.push(a.genre);
+  for (const t of db.tracks.filter(x => x.albumId === i)) removeTrack(t.id); fs.rmSync(cover(i), { force: true }); changed();
 }
 const saveChart = (t, timeline) => { fs.writeFileSync(path.join(dir(t.id), 'chart.json'), JSON.stringify(chart(timeline))); t.keys = CHART; delete t.keysFailed; };
 /** Makes the keys, and the separate drums, for tracks written before there were any. One at a time, from the saved score, so it never uses Claude. */
@@ -100,12 +119,17 @@ async function curate(job) {
 const affinity = a => { const ts = db.tracks.filter(t => t.albumId === a.id); return ts.reduce((s, t) => s + (t.rating || 0) * 2 + Math.min(2, t.plays) * .3 - (t.skips && !t.plays ? .5 : 0), 0) - .7 * ts.filter(t => t.status === 'ready' || t.status === 'writing').length; };
 function nextGenre() { const by = g => db.tracks.filter(t => album(t.albumId)?.genre === g).reduce((s, t) => s + (t.rating || 0) + (t.plays ? .2 : 0), 0) - 1.5 * db.albums.filter(a => a.genre === g).length; return [...db.settings.genres].sort((x, y) => by(y) - by(x))[0]; }
 export const why = () => { const s = db.settings; return !live.auth.signedIn ? 'signin' : !s.onboarded ? 'onboarding' : s.paused ? 'paused' : live.auth.account === 'console' && spentToday() >= s.budget ? 'budget' : live.pausedUntil > Date.now() ? 'limit' : weekSpent() ? 'week' : usedNow() >= s.cap ? 'cap' : backoff > Date.now() ? 'retry' : null; };
+/** The next picked genre that has no album yet. The first five are planned at once; the rest open one by one, as two songs an album get written. */
+export function unopened(picked, albums, planning, songs) {
+  const left = picked.filter(g => !albums.some(a => a.genre === g) && !planning.includes(g)), begun = picked.length - left.length;
+  return left.length && (begun < 5 || !planning.length && songs >= 2 * albums.length) ? left[0] : null;
+}
 function pick() {
   const jobs = Object.values(live.jobs), writing = jobs.filter(j => j.view.kind === 'track');
   const next = db.asks.find(a => !live.jobs[a.id]); if (next) return ['album', next];
   while (wanted.length) { const t = track(wanted[0]); if (t?.status === 'planned') { wanted.shift(); return ['track', t]; } wanted.shift(); }
-  const missing = db.settings.genres.filter(g => !db.albums.some(a => a.genre === g) && !jobs.some(j => j.genre === g)); if (missing.length) return ['album', { genre: missing[0] }];
-  const ready = db.tracks.filter(t => t.status === 'ready'), fresh = ready.filter(t => !t.plays && !t.skips && t.rating !== -1).length;
+  const ready = db.tracks.filter(t => t.status === 'ready'), genre = unopened(db.settings.genres, [...db.albums, ...db.closed.map(genre => ({ genre }))], jobs.filter(j => j.view.kind === 'album').map(j => j.genre), ready.length + writing.length); if (genre) return ['album', { genre }];
+  const fresh = ready.filter(t => !t.plays && !t.skips && !t.last && t.rating !== -1).length;
   if (ready.length >= 6 && ready.length - (db.curatedAt || 0) >= (db.curatedAt ? 10 : 6) && !jobs.some(j => j.view.kind === 'playlists')) return ['playlists'];
   if (fresh + writing.length >= db.settings.ahead) return null;
   const open = db.albums.filter(a => db.tracks.some(t => t.albumId === a.id && t.status === 'planned')).sort((a, b) => affinity(b) - affinity(a))[0];
@@ -136,7 +160,7 @@ export function remake(t, brief) { const base = t.title.replace(/ \(take \d+\)$/
 const PLAIN = [{ q: 'Where should this music take you?', options: ['somewhere warm and slow', 'a city at full speed', 'a strange, half-lit place'] }, { q: 'What should you notice first?', options: ['a tune you can hum', 'the rhythm', 'the sound itself'] }, { q: 'What would spoil it?', options: ['too sweet', 'too busy', 'too predictable'] }];
 export function tidy(list) { const q = (Array.isArray(list) ? list : []).map(x => ({ q: str(x?.q, 160), options: [...new Set((Array.isArray(x?.options) ? x.options : []).map(o => str(o, 60)).filter(Boolean))].slice(0, 4) })).filter(x => x.q && x.options.length > 1).slice(0, 5); return [...q, ...PLAIN.filter(p => !q.some(x => x.q === p.q)).slice(0, Math.max(0, 3 - q.length))]; }
 const said = (p, answers) => p.questions.map((x, i) => `${x.q} ${str(answers?.[i], 200) || 'You decide'}`).join('\n');
-/** After "pick five": questions first, albums after. */
+/** After the genres: questions first, albums after. */
 export async function interview(genres) {
   live.step = 'asking'; changed(); let list;
   try { if (why() === 'budget') throw new Error('budget'); list = jsonIn((await ask({ system: INTERVIEW, model: 'sonnet', effort: 'low', onUsage, onCost, timeout: 60000, prompt: `Their genres: ${genres.map(g => `${g} (${GENRES.find(x => x.name === g)?.about})`).join('; ')}.${db.taste ? `\nTaste notes so far: ${db.taste}` : ''}` })).text).questions; } catch (e) { console.error('interview', e.message); }
@@ -156,7 +180,7 @@ export async function newAlbum(artist) {
 export async function answer(answers) {
   const p = db.pending; if (!p) return; const text = said(p, answers); if (p.kind === 'talk') return talk(text, p.now, true);
   if (p.kind === 'album') { db.pending = null; askFor({ artist: p.artist, genre: p.artist ? bandAlbums(p.artist).at(-1)?.genre : undefined, brief: str(`${p.artist ? `A new album by ${p.artist}` : 'An album by a new band'}. Their answers:\n${text}`, 1600) }); return; }
-  db.pending = null; db.settings.genres = p.genres; db.taste = str(`${db.taste ? db.taste + '\n' : ''}${text}`, 900); // good enough to start from; tidied below
+  db.pending = null; db.settings.genres = p.genres; db.closed = []; db.taste = str(`${db.taste ? db.taste + '\n' : ''}${text}`, 900); // good enough to start from; tidied below
   live.step = 'noting'; changed(); const raw = db.taste;
   try { const r = await ask({ system: NOTES, model: 'sonnet', effort: 'low', onUsage, onCost, timeout: 60000, prompt: `Genres: ${p.genres.join(', ')}\nNotes so far: ${raw}\nTheir answers:\n${text}` }); if (db.taste === raw) db.taste = str(r.text, 900) || raw; } catch (e) { console.error('notes', e.message); }
   live.step = null; db.settings.onboarded = true; changed(); pump();

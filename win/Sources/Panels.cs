@@ -104,14 +104,22 @@ sealed class Welcome : Border
     static UIElement Pick()
     {
         var chosen = picks ??= [.. L.Settings.Genres]; var hint = Ui.T("", 16, Cut.Medium, null, 2).At(HorizontalAlignment.Left); var next = new Decorator(); var faces = new List<Action>(); string? over = null;
-        void Show() { foreach (var f in faces) f(); hint.Text = L.Genres.FirstOrDefault(g => g.Name == over)?.About ?? (chosen.Count == 0 ? "Point at a genre to see what it means here." : string.Join(", ", chosen.Select(Musique.Say.Named))); next.Child = Main(chosen.Count == 5 ? "Next" : $"{5 - chosen.Count} more", async () => { var g = chosen.ToArray(); App.Nav.Set(n => n.Regenre = false); await App.Engine.Post("genres", new { genres = g }); picks = null; }, chosen.Count == 5); }
-        var all = Ui.Wrap(6, 6, L.Genres.Select(g =>
+        void Show() { foreach (var f in faces) f(); hint.Text = L.Genres.FirstOrDefault(g => g.Name == over)?.About ?? (chosen.Count == 0 ? "Point at a genre to see what it means here." : string.Join(", ", chosen.Select(Musique.Say.Named))); next.Child = Main(chosen.Count >= 5 ? "Next" : $"{5 - chosen.Count} more", async () => { var g = chosen.ToArray(); App.Nav.Set(n => n.Regenre = false); await App.Engine.Post("genres", new { genres = g }); picks = null; }, chosen.Count >= 5); }
+        FrameworkElement One(Genre g)
         {
-            var t = Ui.Title(Musique.Say.Named(g.Name), 27); var b = Ui.Box(t, Brushes.Transparent, new Thickness(12, 5, 12, 6)); var tap = new Tap(b, () => { if (!chosen.Remove(g.Name)) { if (chosen.Count < 5) chosen.Add(g.Name); else App.Engine.Tell("That's five. Take one away first"); } Show(); }, Musique.Say.Named(g.Name), null, g.About); tap.MouseEnter += (_, _) => { over = g.Name; Show(); }; tap.GotKeyboardFocus += (_, _) => { over = g.Name; Show(); };
-            faces.Add(() => { var on = chosen.Contains(g.Name); b.Background = on ? Cream : Brushes.Transparent; t.Foreground = on ? Red : Cream; AutomationProperties.SetItemStatus(tap, on ? "selected" : ""); }); return (FrameworkElement)tap;
-        })); all.Margin = new Thickness(-12, 0, -6, -6); Show(); var rule = Cream.Clone(); rule.Opacity = 0.35;
+            var t = Ui.Title(Musique.Say.Named(g.Name), 23); var b = Ui.Box(t, Brushes.Transparent, new Thickness(10, 4, 10, 5)); var tap = new Tap(b, () => { if (!chosen.Remove(g.Name)) chosen.Add(g.Name); Show(); }, Musique.Say.Named(g.Name), null, g.About); tap.MouseEnter += (_, _) => { over = g.Name; Show(); }; tap.GotKeyboardFocus += (_, _) => { over = g.Name; Show(); };
+            faces.Add(() => { var on = chosen.Contains(g.Name); b.Background = on ? Cream : Brushes.Transparent; t.Foreground = on ? Red : Cream; AutomationProperties.SetItemStatus(tap, on ? "selected" : ""); }); return tap;
+        }
+        // The genres under their headings, narrowed by what's typed.
+        var groups = L.Genres.GroupBy(g => g.Group).Select(s => { var tags = s.Select(g => (Genre: g, Face: One(g))).ToArray(); var flow = Ui.Wrap(4, 2, tags.Select(x => x.Face)); flow.Margin = new Thickness(-10, 0, -4, 0); return (Name: s.Key, Tags: tags, Box: Ui.Col(4, Ui.T(s.Key, 15, Cut.Bold), flow).Also(c => c.Margin = new Thickness(0, 0, 0, 22))); }).ToArray();
+        var none = Ui.T("Nothing by that name. Pick something close, and tell Claude what you meant in the questions that follow.", 17, Cut.Medium).Also(t => { t.MaxWidth = 480; t.HorizontalAlignment = HorizontalAlignment.Left; t.Visibility = Visibility.Collapsed; });
+        var field = Ui.Field("Find a genre", out var find, 17, Cream, false, Cut.Medium); find.CaretBrush = Cream; AutomationProperties.SetName(find, "Find a genre");
+        bool Hit(string text, string q) => System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, q, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+        find.TextChanged += (_, _) => { var q = find.Text.Trim(); var some = false; foreach (var s in groups) { var any = false; foreach (var (g, face) in s.Tags) { var on = q == "" || Hit($"{g.Name} {g.Group} {g.About}", q); face.Visibility = on ? Visibility.Visible : Visibility.Collapsed; any |= on; } s.Box.Visibility = any ? Visibility.Visible : Visibility.Collapsed; some |= any; } none.Visibility = some ? Visibility.Collapsed : Visibility.Visible; };
+        var line = new Border { BorderBrush = Cream, BorderThickness = new Thickness(0, 0, 0, 1), Width = 320, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 0, 0, 6), Margin = new Thickness(0, 0, 0, 22), Child = field };
+        var all = Ui.Col(0, [line, none, .. groups.Select(s => (UIElement)s.Box)]); Show(); var rule = Cream.Clone(); rule.Opacity = 0.35;
         var foot = new Border { BorderBrush = rule, BorderThickness = new Thickness(0, 1, 0, 0), Height = 84, Padding = new Thickness(52, 0, 52, 0), Child = Ui.Cols((1, hint), (null, App.Nav.Regenre ? Quiet("Cancel", () => { picks = null; App.Nav.Set(n => n.Regenre = false); }).Pad(20, 0, 20) : null), (null, next.Also(n => n.VerticalAlignment = VerticalAlignment.Center))) };
-        return Ui.Rows((1, Ui.Scroll(Ui.Col(0, Ui.Title("Pick five", 84), Ui.T("Claude asks you a few questions, then plans an album for each.", 17).Pad(0, 2, 0, 24), all).Pad(52, 48, 52, 20))), (null, foot));
+        return Ui.Rows((1, Ui.Scroll(Ui.Col(0, Ui.Title("Pick five or more", 84), Ui.T("Claude asks you a few questions, then plans an album for each.", 17).Pad(0, 2, 0, 24), all).Pad(52, 48, 52, 20))), (null, foot));
     }
 }
 

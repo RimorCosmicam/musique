@@ -21,7 +21,7 @@ static class Parts
     {
         var e = App.Engine; var s = e.Songs(a.Id); var n = s.Count(t => t.Ready); var frame = Framed(Ui.Cover(a.Id), open, out var over);
         var b = new Tap(Ui.Col(0, frame, Ui.T(a.Title, 14, Cut.Bold, null, 1).Pad(0, 7), Ui.T(a.Artist, 13, Cut.Plain, Look.Soft, 1), n < s.Length ? Ui.T($"{n} of {s.Length} written", 13, Cut.Plain, Look.Soft, 1) : null), go, $"{a.Title} by {a.Artist}, {n} of {s.Length} written", null, $"{a.Title}, {a.Artist}") { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
-        b.MouseEnter += (_, _) => over(true); b.MouseLeave += (_, _) => over(false); var m = new ContextMenu(); void I(string t, Action x) { var i = new MenuItem { Header = t.Replace("_", "__") }; i.Click += (_, _) => x(); m.Items.Add(i); } I("Go to " + a.Artist, () => App.Nav.ShowBand(a.Artist)); I("New Album by " + a.Artist, () => App.Nav.NewAlbum(a.Artist, e)); b.ContextMenu = m; return b;
+        b.MouseEnter += (_, _) => over(true); b.MouseLeave += (_, _) => over(false); var m = new ContextMenu(); void I(string t, Action x) { var i = new MenuItem { Header = t.Replace("_", "__") }; i.Click += (_, _) => x(); m.Items.Add(i); } I("Go to " + a.Artist, () => App.Nav.ShowBand(a.Artist)); I("New Album by " + a.Artist, () => App.Nav.NewAlbum(a.Artist, e)); I("Add a Song", () => e.More(a)); m.Items.Add(new Separator()); I("Delete Album…", () => e.Delete(a)); b.ContextMenu = m; return b;
     }
     /// Something being written: the score code itself, arriving live.
     public static FrameworkElement Work(string id) => new Live(() => (App.JobRevision, App.Revision), () =>
@@ -61,7 +61,7 @@ sealed class HomePage : Decorator
     {
         var nav = App.Nav; var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250, GridUnitType.Star), MaxWidth = 250, MinWidth = 130 }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(350, GridUnitType.Star), MinWidth = 200 }); 
         var art = new Tap(Ui.Cover(a.Id), () => nav.ShowAlbum(a.Id), a.Title) { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top }; g.Children.Add(art); var title = new Decorator();
-        var buttons = Ui.Wrap(18, 12, new[] { (FrameworkElement)Ui.Solid("Play Album", () => App.Player.Play(App.Engine.Songs(a.Id).Select(t => t.Id)), 15), fresh > 0 ? Ui.Link($"Play {fresh} Unheard", App.Player.StartMix).Also(l => l.VerticalAlignment = VerticalAlignment.Center) : null }.OfType<FrameworkElement>()); buttons.Margin = new Thickness(0, 18, -18, -12);
+        var buttons = Ui.Wrap(18, 12, new[] { (FrameworkElement)Ui.Solid("Play Album", () => App.Player.Play(App.Engine.Songs(a.Id).Select(t => t.Id)), 15), fresh > 0 ? Ui.Link($"Play {fresh} Unheard", App.Player.PlayNew).Also(l => l.VerticalAlignment = VerticalAlignment.Center) : null }.OfType<FrameworkElement>()); buttons.Margin = new Thickness(0, 18, -18, -12);
         var words = Ui.Col(0, title, Ui.Word(a.Artist, () => nav.ShowBand(a.Artist), 16, Cut.Bold, null, Look.Hot).Pad(0, 5), Ui.T(a.About, 15, Cut.Plain, Look.Soft, 4).Pad(0, 8), buttons).Pad(26); words.MaxWidth = 486; words.HorizontalAlignment = HorizontalAlignment.Left; Grid.SetColumn(words, 1); g.Children.Add(words);
         double w = 0; void Fit(double x) { if (Math.Abs(x - w) < 2) return; w = x; title.Child = Ui.Fitted(a.Title, 40, Math.Clamp(x, 160, 460), 3); } Fit(420); g.SizeChanged += (_, s) => Fit(s.NewSize.Width - g.ColumnDefinitions[0].ActualWidth - 26); return g;
     }
@@ -91,7 +91,7 @@ sealed class AlbumsPage : Decorator
     FrameworkElement Panel(Album a)
     {
         var t = new Tint(a); var e = App.Engine; var songs = e.Songs(a.Id); var big = wide > 700; Tap W(string n, Action go) => Ui.Word(n, go);
-        var words = Ui.Col(0, Ui.Title(a.Title, 38), Ui.Word(a.Artist, () => App.Nav.ShowBand(a.Artist), 16, Cut.Bold, "More by " + a.Artist).Pad(0, 4), Ui.T(a.About).Pad(0, 8).Also(x => { x.MaxWidth = 520; x.HorizontalAlignment = HorizontalAlignment.Left; }), Ui.Row(18, W("Play", () => App.Player.Play(songs.Select(s => s.Id))), W("More Like This", () => { App.Nav.Set(n => n.Side = Side.Talk); e.Send("talk", new { message = $"Make another album in the spirit of \"{a.Title}\" by {a.Artist}" }); })).Pad(0, 14, 0, 14), Parts.Songs(songs, t.Ink));
+        var words = Ui.Col(0, Ui.Title(a.Title, 38), Ui.Word(a.Artist, () => App.Nav.ShowBand(a.Artist), 16, Cut.Bold, "More by " + a.Artist).Pad(0, 4), Ui.T(a.About).Pad(0, 8).Also(x => { x.MaxWidth = 520; x.HorizontalAlignment = HorizontalAlignment.Left; }), Ui.Row(18, W("Play", () => App.Player.Play(songs.Select(s => s.Id))), W("More Like This", () => { App.Nav.Set(n => n.Side = Side.Talk); e.Send("talk", new { message = $"Make another album in the spirit of \"{a.Title}\" by {a.Artist}" }); }), W("Add a Song", () => e.More(a)), W("Delete Album…", () => e.Delete(a))).Pad(0, 14, 0, 14), Parts.Songs(songs, t.Ink));
         return Ui.Box(Ui.Cols((1, words), (big ? -290 : -0.01, big ? Ui.Cover(a.Id, 250).At(HorizontalAlignment.Right, VerticalAlignment.Top) : null)), t.Bg, new Thickness(28, 32, 28, 32)).Ink(t.Ink);
     }
 }

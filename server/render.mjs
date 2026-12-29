@@ -1,7 +1,7 @@
 // Renders a parsed score to stereo audio using the real recordings. Runs in a worker thread.
 import { parentPort, workerData, isMainThread } from 'node:worker_threads';
-import fs from 'node:fs'; import path from 'node:path'; import { loudness, limit, encode, decode } from './audio.mjs';
-import { MELODIC as PLAYED, DRUMS as KIT } from './instruments.mjs'; import { SYNTHS, MACHINES, synthVoice, machineHit, svf } from './synth.mjs'; import { parseScore, countNotes } from './score.mjs';
+import fs from 'node:fs'; import path from 'node:path'; import { loudness, glue, limit, encode, decode } from './audio.mjs';
+import { MELODIC as PLAYED, DRUMS as KIT } from './instruments.mjs'; import { SYNTHS, MACHINES, synthVoice, machineHit, svf } from './synth.mjs'; import { parseScore, countNotes } from './score.mjs'; import { STYLES, sing, pluck, drummer } from './players.mjs';
 const MELODIC = { ...PLAYED, ...SYNTHS }, DRUMS = { ...KIT, ...MACHINES };
 const SR = 44100, PACKED = path.resolve(import.meta.dirname, '../data/sounds'), DIR = fs.existsSync(path.join(PACKED, 'manifest.json')) ? PACKED : path.resolve(import.meta.dirname, '../data/instruments');
 let manifest; const TARGET = .1;
@@ -41,10 +41,13 @@ function load(s, id) {
   let all = pcm.get(id); if (!all) pcm.set(id, all = decode(path.join(DIR, id + '.m4a'))); return s.cut ??= all.subarray(s.at * 2, (s.at + s.frames) * 2);
 }
 const rr = new Map();
-function choose(id, midi, vel) {
+function choose(id, midi, vel, other) {
   const all = manifest[id]; const layers = [...new Set(all.map(s => s.layer))].sort((a, b) => a - b), want = layers[Math.min(layers.length - 1, Math.floor(vel ** 1.1 * layers.length))];
   let best = Infinity, c = [];
   for (const s of all) { const cost = (midi === null ? 0 : Math.abs(midi - s.midi - s.tune)) + Math.abs(layers.indexOf(s.layer) - layers.indexOf(want)) * 1.4; if (cost < best - .3) { best = cost; c = [s]; } else if (cost < best + .3) c.push(s); }
+  // Played twice in a row, a note comes from the recording next door rather than the very same one.
+  if (other && c.length < 2) { const n = all.filter(s => s !== c[0] && s.layer === c[0].layer && Math.abs(midi - s.midi) <= 3).sort((a, b) => Math.abs(midi - a.midi) - Math.abs(midi - b.midi))[0]; if (n) return n; }
+  if (midi === null && c.length < 2) { const w = layers.indexOf(c[0].layer), near = all.filter(s => Math.abs(layers.indexOf(s.layer) - w) <= Math.floor(layers.length / 10)); if (near.length > 1) { const i = rr.get(id) || 0; rr.set(id, i + 1); return near[(i * 2 + 1) % near.length]; } }
   const k = id + midi + want, i = rr.get(k) || 0; rr.set(k, i + 1); return c[i % c.length];
 }
 // Mixes one note into L/R. `stop` cuts a choked cymbal short.
@@ -52,11 +55,11 @@ function voice(L, R, note, def, id, drum, gain, pan, stop) {
   const s = choose(id, note.p, note.v), x = load(s, id), rate = note.p === null ? 2 ** ((note.tune || 0) / 12) : 2 ** ((note.p - s.midi - s.tune) / 12);
   const layered = new Set(manifest[id].map(q => q.layer)).size > 1;
   const g = TARGET / s.rms * gain * note.v ** 1.55 / 32768, gl = g * Math.cos((pan + 1) * Math.PI / 4) * 1.414, gr = g * Math.sin((pan + 1) * Math.PI / 4) * 1.414;
-  let start = Math.round(note.t * SR); const sustain = def.kind === 'sustain', att = Math.max(1, (def.attack || .001) * SR), rel = (def.release || .05) * SR;
+  let start = Math.max(0, Math.round((note.t - (drum ? 0 : def.lag || 0)) * SR)); const sustain = def.kind === 'sustain', att = Math.max(1, (def.attack || .001) * SR), rel = (def.release || .05) * SR;
   if (id === 'cymbal_swell') { let pk = 0, at = 0; for (let i = 0; i < x.length; i += 64) if (Math.abs(x[i]) > pk) { pk = Math.abs(x[i]); at = i >> 1; } start = Math.max(0, start - at); }
   let hold = drum ? Infinity : note.d * SR; if (stop !== undefined) hold = Math.max(400, stop * SR - start);
   const relN = drum ? 700 : rel, frames = s.frames, ls = Math.floor(frames * .4), le = Math.floor(frames * .82), xf = Math.floor((le - ls) * .3);
-  const a = layered ? 1 : Math.min(1, .12 + 1.1 * note.v), end = Math.min(L.length - start, hold === Infinity ? Math.ceil(frames / rate) : Math.ceil(hold + relN));
+  const a = (layered ? 1 : Math.min(1, .12 + 1.1 * note.v)) * (note.tone ?? 1), end = Math.min(L.length - start, hold === Infinity ? Math.ceil(frames / rate) : Math.ceil(hold + relN));
   let pos = Math.min((def.skip || 0) * SR, frames * .2), fl = 0, fr = 0;
   for (let i = 0; i < end; i++, pos += rate) {
     if (sustain && pos >= le) pos -= le - ls - xf;
@@ -89,7 +92,7 @@ function machine(L, R, n, t, gain, pan, stop) {
 }
 // Plays a slice of a recorded loop at the song's speed, so a faster song pitches the break up as old samplers did.
 function slice(L, R, n, t, loop, bpm, gain, pan) {
-  const [gl, gr] = spread(gain * n.v ** 1.2, pan), len = loop.l.length, s = Math.round(n.t * SR), rate = bpm / loop.bpm * 2 ** (t.tune / 12), from = n.s * len / 16, size = Math.floor(n.d * SR), end = Math.min(size + 130, L.length - s), back = t.set.rev ? -1 : 1; let p = back < 0 ? from + len / 16 - 1 : from;
+  const [gl, gr] = spread(gain * n.v ** 1.2, pan), len = loop.l.length, s = Math.round(n.t * SR), rate = (n.bpm || bpm) / loop.bpm * 2 ** (t.tune / 12), from = n.s % loop.slices * len / loop.slices, size = Math.floor(n.d * SR), end = Math.min(size + 130, L.length - s), back = t.set.rev ? -1 : 1; let p = back < 0 ? from + len / loop.slices - 1 : from;
   for (let i = 0; i < end; i++, p += rate * back) { const j = ((Math.floor(p) % len) + len) % len, f = p - Math.floor(p), q = (j + 1) % len, e = Math.min(1, i / 60) * (i > size ? 1 - (i - size) / 130 : 1); L[s + i] += (loop.l[j] * (1 - f) + loop.l[q] * f) * gl * e; R[s + i] += (loop.r[j] * (1 - f) + loop.r[q] * f) * gr * e; }
 }
 // One whole part on its own, with its effects.
@@ -98,7 +101,11 @@ function stem(t, score, N, loops) {
   const synth = !t.drum && SYNTHS[t.inst], cut = moving(t, 'cutoff', t.set.cutoff || synth?.cutoff || 20000);
   if (t.loop) for (const n of t.notes) slice(L, R, n, t, loops[t.loop], bpm, g, pan);
   else if (synth) { const o = { ...def, ...Object.fromEntries(Object.entries(t.set).filter(([k, v]) => k in { res: 1, env: 1, attack: 1, decay: 1, sustain: 1, release: 1, detune: 1, glide: 1, fm: 1, ratio: 1 } && v >= 0)) }; if (o.detune && !o.voices) o.voices = 2; o.attack = Math.min(8, o.attack); o.release = Math.min(8, o.release); let prev; for (const n of t.notes) { const joined = o.glide && prev && n.t - prev.t > .02 && n.t < prev.t + prev.d + .03; synthVoice(L, R, SR, n, o, g, pan, cut, joined ? prev.p : null); prev = n; } }
-  else { const c = t.drum && score.chokes[def.choke], m = t.drum && MACHINES[t.inst]; for (const n of t.notes) { const stop = c ? c.find(x => x > n.t + .02) : undefined; if (m) machine(L, R, n, t, g, pan, stop); else voice(L, R, t.tune ? { ...n, tune: t.tune } : n, def, t.inst, t.drum, g, pan, stop); } }
+  else if (def.by) {
+    const id = def.from || t.inst, layered = new Set(manifest[id].map(q => q.layer)).size > 1, pick = (p, v, other) => { const s = choose(id, p + (def.shift || 0), v, other); return { s, x: load(s, id), layered }; };
+    if (STYLES[def.by]) sing(L, R, t.notes, def, pick, g, pan, SR, TARGET); else pluck(L, R, t.notes, def, pick, g, pan, SR, TARGET, 60 / bpm);
+  }
+  else { const c = t.drum && score.chokes[def.choke], m = t.drum && MACHINES[t.inst]; for (const n of t.drum && !m ? drummer(t.notes, t.inst, t.id.length) : t.notes) { const stop = c ? c.find(x => x > n.t + .02) : undefined; if (m) machine(L, R, n, t, g, pan, stop); else voice(L, R, t.tune ? { ...n, tune: (n.tune || 0) + t.tune } : n, def, t.inst, t.drum, g, pan, stop); } }
   if (t.drive || t.crush || t.echo) effects(L, R, t, 60 / bpm);
   const wide = !synth && (t.set.cutoff || t.moves.cutoff), hp = moving(t, 'hp', t.set.hp || 0), thin = t.set.hp || t.moves.hp, vol = t.moves.vol && moving(t, 'vol', 1);
   if (wide || thin || vol) { const a = svf(), b = svf(), c = svf(), d = svf(), q = t.set.res || .1; let v = 1; for (let i = 0; i < N; i++) { if (i % 32 === 0) { const s = i / SR; if (wide) { const f = cut(s); a.set(f, q, SR); b.set(f, q, SR); } if (thin) { const f = hp(s); c.set(f, .2, SR); d.set(f, .2, SR); } } if (vol) v += .002 * (Math.min(2, vol(i / SR)) - v); let l = L[i], r = R[i]; if (wide) { l = a.lp(l); r = b.lp(r); } if (thin) { l = c.hp(l); r = d.hp(r); } L[i] = l * v; R[i] = r * v; } }
@@ -114,25 +121,31 @@ function record(loop) {
   prepare(loop); const len = Math.round(loop.duration * SR), N = len + SR, l = new Float32Array(len), r = new Float32Array(len); let e = 0;
   for (const t of loop.tracks) { const [a, b] = stem(t, loop, N, {}); for (let i = 0; i < N; i++) { l[i % len] += a[i]; r[i % len] += b[i]; } }
   for (let i = 0; i < len; i++) e += l[i] ** 2 + r[i] ** 2; const g = e ? .13 / Math.sqrt(e / len / 2) : 0; for (let i = 0; i < len; i++) { l[i] = Math.tanh(l[i] * g * 1.6) / 1.6; r[i] = Math.tanh(r[i] * g * 1.6) / 1.6; }
-  return { l, r, bpm: loop.meta.bpm };
+  return { l, r, bpm: loop.meta.bpm, slices: loop.slices };
 }
 /** Saves the track, and beside it the band and the drums on their own (band.m4a, drums.m4a), which add up to it. */
 export async function render(text, outFile, { only } = {}) {
   manifest ??= JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json')));
   const score = parseScore(text); if (!countNotes(score)) throw new Error('The score has no playable notes');
   const tail = { dry: 1.6, room: 2.4, hall: 3.6, cathedral: 5 }[score.meta.room], N = Math.ceil((score.duration + tail) * SR);
-  const bus = () => ({ L: new Float32Array(N), R: new Float32Array(N), SL: new Float32Array(N), SR: new Float32Array(N) }), band = bus(), kit = score.tracks.some(t => t.drum) ? bus() : null, levels = {};
+  const bus = () => ({ L: new Float32Array(N), R: new Float32Array(N), SL: new Float32Array(N), SR: new Float32Array(N) }), over = new Float32Array(N), band = bus(), kit = score.tracks.some(t => t.drum) ? bus() : null, levels = {};
   prepare(score); const loops = Object.fromEntries(Object.entries(score.loops).map(([k, l]) => [k, record(l)]));
   for (const t of score.tracks) {
     const [tl, tr] = stem(t, score, N, loops);
     let e = 0, act = 0; for (let i = 0; i < N; i += 4) { const q = tl[i] ** 2 + tr[i] ** 2; e += q; if (q > 1e-6) act++; } levels[t.id] = +(10 * Math.log10(e / Math.max(1, act) / 2 + 1e-12)).toFixed(1);
     const sv = Math.min(1, Math.max(0, t.verb)), b = t.drum ? kit : band; for (let i = 0; i < N; i++) { b.L[i] += tl[i]; b.R[i] += tr[i]; b.SL[i] += tl[i] * sv; b.SR[i] += tr[i] * sv; }
+    if (t.drum && !t.loop && !MACHINES[t.inst]) for (let i = 0; i < N; i++) over[i] += tl[i] + tr[i];
+  }
+  if (kit && score.meta.room !== 'dry') { // the kit as the room hears it: one pair of far microphones, squeezed, tucked underneath
+    const near = impulse('dry', 4242), far = impulse('dry', 2424); let pk = 0, e = 0; for (const h of [near, far]) for (let i = 1; i < h.length; i++) h[i] = .6 * h[i] + .4 * h[i - 1]; const a = convolve(over, near), b = convolve(over, far);
+    for (let i = 0; i < N; i++) { e = Math.max(Math.abs(a[i]), Math.abs(b[i]), e * .9997); pk = Math.max(pk, e); } e = 0;
+    if (pk) for (let i = 0; i < N; i++) { e = Math.max(Math.abs(a[i]), Math.abs(b[i]), e * .9997); const g = .16 * (pk / (e + pk * .12)) ** .45; kit.L[i] += a[i] * g; kit.R[i] += b[i] * g; }
   }
   const wet = b => { const wl = convolve(b.SL, impulse(score.meta.room, 12345)), wr = convolve(b.SR, impulse(score.meta.room, 67891)), x = new Float32Array(N * 2); for (let i = 0; i < N; i++) { x[2 * i] = b.L[i] + wl[i] * .9; x[2 * i + 1] = b.R[i] + wr[i] * .9; } return x; };
   const alone = [wet(band), kit && wet(kit)].filter(Boolean), out = new Float32Array(N * 2); let last = 0;
   for (let i = 0; i < N; i++) { let a = 0, b = 0; for (const x of alone) { a += x[2 * i]; b += x[2 * i + 1]; } out[2 * i] = a; out[2 * i + 1] = b; if (Math.abs(a) + Math.abs(b) > 6e-4) last = i; }
   const n = Math.min(N, last + Math.floor(.25 * SR)); for (let i = Math.max(0, n - SR); i < n; i++) { const f = (n - i) / SR; for (const x of [out, ...alone]) { x[2 * i] *= f; x[2 * i + 1] *= f; } }
-  const x = out.subarray(0, n * 2), lufs = loudness(x, SR), own = alone.map(y => y.subarray(0, n * 2)); limit(x, SR, 10 ** (Math.min(24, -15 - lufs) / 20), own);
+  const x = out.subarray(0, n * 2), lufs = loudness(x, SR), own = alone.map(y => y.subarray(0, n * 2)); glue(x, SR, lufs, own); limit(x, SR, 10 ** (Math.min(24, -14.5 - loudness(x, SR)) / 20), own);
   const beside = f => path.join(path.dirname(outFile), f); await Promise.all([only !== 'parts' && encode(x, SR, outFile, 192000), encode(own[0], SR, beside('band.m4a'), 160000), own[1] && encode(own[1], SR, beside('drums.m4a'), 160000)]);
   const timeline = { duration: n / SR, meta: score.meta, sections: score.sections, tracks: score.tracks.map(t => ({ id: t.id, inst: t.inst, drum: t.drum, notes: t.notes.map(q => [+q.t.toFixed(3), +q.d.toFixed(3), q.p, +q.v.toFixed(2)]) })) };
   return { timeline, warnings: score.warnings, levels, lufs };

@@ -30,7 +30,7 @@ struct LeadAlbum: View {
             }.frame(minWidth: 200, maxWidth: 460, alignment: .leading)
         }
     }
-    @ViewBuilder var buttons: some View { Button("Play Album") { player.play(engine.songs(album.id).map(\.id)) }.buttonStyle(Solid(size: 15)); if fresh > 0 { Link2("Play \(fresh) Unheard") { player.startMix() }.fixedSize() } }
+    @ViewBuilder var buttons: some View { Button("Play Album") { player.play(engine.songs(album.id).map(\.id)) }.buttonStyle(Solid(size: 15)); if fresh > 0 { Link2("Play \(fresh) Unheard") { player.playNew() }.fixedSize() } }
 }
 struct AlbumCell: View {
     @EnvironmentObject var engine: Engine; @EnvironmentObject var nav: Nav; let album: Album; var open = false; let go: () -> Void; @State private var over = false
@@ -39,7 +39,7 @@ struct AlbumCell: View {
         Button(action: go) {
             VStack(alignment: .leading, spacing: 1) { Cover(id: album.id).overlay { Rectangle().strokeBorder(Color.ink, lineWidth: open || over ? 4 : 0) }.padding(.bottom, 7); Text(album.title).font(.ui(14, .bold)).lineLimit(1); Text(album.artist).font(.ui(13)).foregroundStyle(Color.soft).lineLimit(1); if n < s.count { Text("\(n) of \(s.count) written").font(.ui(13)).foregroundStyle(Color.soft) } }.frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(Plain(hover: nil)).onHover { over = $0 }.help("\(album.title), \(album.artist)").accessibilityLabel("\(album.title) by \(album.artist), \(n) of \(s.count) written")
-            .contextMenu { Button("Go to \(album.artist)") { nav.show(band: album.artist) }; Button("New Album by \(album.artist)") { nav.newAlbum(by: album.artist, engine) } }
+            .contextMenu { Button("Go to \(album.artist)") { nav.show(band: album.artist) }; Button("New Album by \(album.artist)") { nav.newAlbum(by: album.artist, engine) }; Button("Add a Song") { engine.more(album) }; Divider(); Button("Delete Album…", role: .destructive) { engine.delete(album) } }
     }
 }
 /// Something being written: the score code itself, arriving live.
@@ -94,7 +94,7 @@ struct AlbumPanel: View {
         HStack(alignment: .top, spacing: 40) {
             VStack(alignment: .leading, spacing: 0) {
                 Title(album.title, 38).fixedSize(horizontal: false, vertical: true); Button { nav.show(band: album.artist) } label: { Text(album.artist).font(.ui(16, .bold)) }.buttonStyle(Plain(hover: nil)).help("More by \(album.artist)").padding(.top, 4); Text(album.about).padding(.top, 8).frame(maxWidth: 520, alignment: .leading)
-                HStack(spacing: 18) { Button("Play") { player.play(songs.map(\.id)) }; Button("More Like This") { nav.side = .talk; engine.send("talk", ["message": "Make another album in the spirit of \"\(album.title)\" by \(album.artist)"]) } }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold)).padding(.vertical, 14)
+                HStack(spacing: 18) { Button("Play") { player.play(songs.map(\.id)) }; Button("More Like This") { nav.side = .talk; engine.send("talk", ["message": "Make another album in the spirit of \"\(album.title)\" by \(album.artist)"]) }; Button("Add a Song") { engine.more(album) }; Button("Delete Album…") { engine.delete(album) } }.buttonStyle(Plain(hover: nil)).font(.ui(15, .bold)).padding(.vertical, 14)
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in SongRow(track: s, number: i + 1, from: songs.map(\.id)) }
             }
             if wide { Cover(id: album.id).frame(width: 250) }

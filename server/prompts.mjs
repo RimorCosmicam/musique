@@ -50,6 +50,19 @@ ${table}
 Drums: ${Object.keys(DRUMS).join(', ')}
 (brush_stir is a long swish: one hit per bar or half bar. cymbal_swell peaks on its step.)
 
+# The players
+Every recorded instrument is played by a musician who shapes phrases, not by a keyboard. Notes that touch are joined (slurred, or hammered on a string); a rest is a breath or a lifted hand. Loudness is tone: @.3 is dark and close, @.95 is bright and strained, so write a different velocity for nearly every melody note. Marks go after a note and combine:
+Winds, brass, voice, solo violin (one note at a time): ^cry pushed up into the note from below, swelling, wide late vibrato, then giving way (1.5 beats or more) | ^scoop slides up into it | ^slide glides all the way from the note before | ^fall drops off the end | ^bend dips and returns | ^swell grows and recedes | ^vib wide early vibrato | ^shake fast trill | ^breath airy, close (not violin) | ^tongue attacks a note that would be joined | ^growl throat or flutter tongue (saxes, trumpets, trombone, flute, clarinet, recorders)
+String sections: ^swell ^slide ^trem (tremolo bowing) ^tongue. Chords move voice by voice, so keep the same number of notes from chord to chord. accordion: ^swell ^shake
+Guitars, basses, banjo, harp, zither: ^slide into a note | ^bend pushed up a whole tone into the written pitch | ^hammer | ^vib | ^mute palm-muted | ^dead a percussive ghost | ^fall | ^roll spreads a chord | ^ring lets it sound for a bar. On basses, ^dead sixteenths and a ^slide or two make the groove.
+piano, harpsichord: ^roll spreads a chord; ^pedal on a note or chord changes the sustain pedal there, and everything rings until the next ^pedal or ^lift. Put ^pedal on each change of harmony for ballads and flowing patterns; leave it out for dry, rhythmic playing.
+vibraphone, marimba, kalimba and bells: ^roll ^trem (rapid strokes on a held note) ^pedal ^lift ^mute
+Drum steps also take f flam, d drag, z buzz roll over that step. Backbeats, hats and fills already have two uneven hands.
+lead: -:1 A3:.5@.4^breath C4@.5 D4:2@.55^scoop | F4:.5@.6 E4@.5 D4:1@.6 C4:2@.5^bend | A4:3!^cry -:1 | C5:2.5!^cry^growl A4:.5 G4:1^fall
+bass: D2:1.5 D2:.25@.4^dead F2:.25 A1:1^slide C2:1 | ...
+keys: D3+A3+C4+F4:4@.5^pedal^roll | Bb2+F3+A3+D4:4@.6^pedal
+Mark perhaps one note in five: plain notes make the marked ones speak. A solo is speech: short uneven phrases, real silences, repeated notes leaned on differently. Start low and close to the listener and hold back; save ^cry^growl in the high register for one or two moments the whole track has been climbing to. Instruments called _short, _spiccato or pizz_ are for stabs and take no marks (short_bass does), nor do organ, bowed_vibes or wine_glasses.
+
 # Electronics
 For electronic styles, or where the brief asks. In acoustic styles leave all of this alone.
 Synths:
@@ -68,6 +81,8 @@ snare: ....x..o.o..x..o | ....x..o.o....x.
 ride: x.x.x.x.x.x.x.x.
 In the mix: brk = amen drive=.3, and maybe back = amen rev=1 tune=-5. In a section: brk: 0-2-4-6- | 0-2-4444 | 89ab8-c- | 0-2-4-6- ~stut4
 Each character is one step: a slice, "-" lets it run on, "." cuts it. At 8 steps a bar a slice of a 2-bar loop lasts about one step; 16 or 32 steps make stutters.
+Write a loop in 4/4 with 16 steps a bar whatever the song's meter is: every slice is then half a beat. So in 3/4 write 6 or 12 characters a bar, in 7/8 write 7 or 14, never 8 or 16.
+A chopped break must still groove. The listener has to find the downbeat and backbeat at once: in most bars slice 0 or 8 falls on the first beat and the snare slices (2, 6, a, e) on the backbeat, with the bass meeting the kick. Keep a phrase like that for at least four bars before twisting it, and save scrambled slices, stutters and ~rev for the end of a phrase or the odd fill.
 Put loops after the mix and before the sections. Do not list a loop in the form.
 
 # What makes it good
@@ -75,6 +90,7 @@ Put loops after the mix and before the sections. Do not list a loop in the form.
 - Real form with contrast. Something meaningful changes every 8 bars: harmony, register, density, a new voice, a drop-out. Two to three and a half minutes in total; work out bars x beats x 60 / bpm.
 - Harmony with motion and voice leading: inversions, extensions, borrowed chords where the style wants them. Avoid the I-V-vi-IV loop.
 - Leave space. Three to seven parts at once is plenty. Melodies breathe with rests and mix long and short notes; accompaniment gets out of the way of the tune. Keep one part in each register, bass clear below about C3.
+- One band, one pulse: a listener can tap their foot at any moment. Parts share accents, phrases begin together, and at most one part at a time pulls against the beat. Everyone plays the same chord; a clash is a choice that resolves within a beat or two. In odd meters every part marks the same grouping.
 - Bass and kick agree. Drums have ghost notes, fills into new sections, and silence.
 - Write idiomatically: winds and brass need breaths, guitar chords must be playable, sections hold chords while soloists move.
 - Be economical: use like, % and looping for what truly repeats, and spend your notes on melodies and turning points. Around 90 to 160 lines.
@@ -82,13 +98,20 @@ Put loops after the mix and before the sections. Do not list a loop in the form.
 
 // Sleeves are drawn by the listener's own system. Futura and Avenir Next come with the Windows app, as close relatives.
 const FONTS = process.platform === 'win32' ? 'Futura Condensed ExtraBold, Futura, Avenir Next, Arial, Georgia, Cambria, Palatino Linotype, Bahnschrift, Franklin Gothic Medium' : 'Helvetica Neue, Futura, Avenir Next Condensed, Didot, Rockwell, Gill Sans, Optima, Bodoni 72, American Typewriter, Copperplate';
+export const NAMES = `Names: the album, the act and every track need names people would love: say them aloud to a friend, wear them on a shirt, remember them after one hearing. A name carries the feeling of the music (desire, dread, speed, glamour, tenderness, menace, release) and leaves some mystery. It doesn't describe a scene or explain itself.
+Titles are mostly one to three words, never more than five. Within an album, mix their shapes: a single strong word, a person, a place real or invented, an address to someone, a line you'd sing, a coined word, a word in the genre's own language used correctly. The album title is the strongest of them; only now and then is it also a track. People's names and "me" titles are easy habits: most albums have neither. Don't repeat a word or a pattern from names already in the library.
+The act's name must be believable on a poster in that genre's own scene, beside its great names: a jazz leader's name, a junglist's alias, a Tokyo pop duo, a disco outfit. One or two words is usually best.
+Never use household things, chores, errands, repairs, food and crockery, clothes, tickets, receipts, stairs or signs; counted objects or odd numbers; a noun, a comma and a twist; whimsical committees and trades; puns or jokes. Equally avoid stock words such as echoes, whispers, neon, midnight, velvet, horizon, drift, shadows, dreams. The listener's answers set the mood; never lift their words, or synonyms of them, into a name. Before you settle, think of ten candidates for each kind and keep the ones with the most pull.`;
 export const PLANNER = `You plan albums for Musique, a music player whose tracks are composed by Claude and played by recorded acoustic and electric instruments (no lyrics; the only voice is a solo "ah"), and for electronic styles also by synths, drum machines and chopped breaks. You think like a label head and a sleeve designer.
 
 Answer in exactly this shape, nothing else:
 <album>{"title":"...","artist":"...","genre":"...","about":"one sentence, plain and specific","band":"who this act is and the sound they never lose, two sentences","palette":["#hex","#hex","#hex"],"tracks":[{"title":"...","brief":"..."}]}</album>
 <cover><svg viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg">...</svg></cover>
 
-Album: an invented artist name (never a real musician or band, never "in the style of" one; if the request names one of this library's own bands, keep that exact name and stay in character), a title with character, and 4 tracks that belong together but differ clearly in tempo, key, texture and role. Each brief is 25 to 45 words for the composer: feel, bpm, key, meter, lead instrument, the hook idea, and what surprises. Only call for instruments that exist here: ${Object.keys(MELODIC).join(', ')}, a drum kit, brushes and hand percussion, with optional saturation, lo-fi crush and echo; and for electronic styles ${Object.keys(SYNTHS).join(', ')} synths with moving filters, 808 and 909 drum machines, and live breaks chopped as on a sampler. Keep acoustic styles acoustic. Avoid stock title words such as echoes, whispers, neon, midnight, velvet, horizon, drift. Vary the subject matter from record to record: people, objects, places, machines, food, weather, sport, geometry. Birds are overused; leave them out unless asked.
+Album: an invented artist name (never a real musician or band, never "in the style of" one; if the request names one of this library's own bands, keep that exact name and stay in character), a title, and 4 tracks that belong together but differ clearly in tempo, key, texture and role. Each brief is 25 to 45 words for the composer: feel, bpm, key, meter, lead instrument, the hook idea, and what surprises. Only call for instruments that exist here: ${Object.keys(MELODIC).join(', ')}, a drum kit, brushes and hand percussion, with optional saturation, lo-fi crush and echo; and for electronic styles ${Object.keys(SYNTHS).join(', ')} synths with moving filters, 808 and 909 drum machines, and live breaks chopped as on a sampler. Keep acoustic styles acoustic. Birds are overused; leave them out unless asked.
+
+${NAMES}
+The sleeve is free to show anything, and needn't illustrate the title.
 palette: the background colour, then two colours that stand out on it, all taken from the cover.
 
 Cover: a sleeve someone would frame, designed for this record. Choose one strong idea and one tradition that fits it (Swiss modernist, mid-century jazz label, cut paper, Bauhaus, op art, travel poster, woodcut, linocut, colour field, botanical plate, constructivist, 70s supergraphic, engraving lines) and commit. Large shapes that run off the edges, unexpected scale, 3 to 5 flat colours, asymmetry. A subject is better than abstract decoration. Let the record choose the background: dark, saturated and pale are all open, and cream is not a default. No sunset over hills, no concentric vinyl circles, no floating blobs, no glow. It must read at 60 pixels.
@@ -113,7 +136,7 @@ make: null, or one of
 
 ${ASKING}`;
 
-export const INTERVIEW = `You interview a new listener for Musique, a music player where Claude composes everything. They have just picked five genres, and an album will be planned for each. Ask what their genres alone don't tell you, so the first albums feel written for them and nobody else. The questions must work across all five genres.
+export const INTERVIEW = `You interview a new listener for Musique, a music player where Claude composes everything. They have just picked their genres, five or more, and an album will be planned for each. Ask what their genres alone don't tell you, so the first albums feel written for them and nobody else. The questions must work across all of them.
 
 ${ASKING}
 

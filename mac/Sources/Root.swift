@@ -123,8 +123,9 @@ struct TrackMenu: View {
             Button("Ask for Changes…") { if player.id != track.id { player.play([track.id]) }; nav.rework() }; Divider()
             Menu("Add to Playlist") { ForEach(engine.lib?.playlists ?? []) { p in Button(p.name) { engine.add(track.id, to: p.id) } }; Divider(); Button("New Playlist") { engine.add(track.id, to: nil) } }
             if let list, list.by != "smart" { Button("Remove from This Playlist") { engine.send("playlist", ["id": list.id, "drop": track.id]) } }
-            Button("Go to Album") { nav.show(album: track.albumId) }; if let a = engine.album(of: track) { Button("Go to \(a.artist)") { nav.show(band: a.artist) } }; Button("Save a Copy…") { save() }
-        } else { Button("Write This Next") { engine.write(track) } }
+            Button("Go to Album") { nav.show(album: track.albumId) }; if let a = engine.album(of: track) { Button("Go to \(a.artist)") { nav.show(band: a.artist) } }; Button("Save a Copy…") { save() }; Divider()
+            Button("Replace with a New Song") { engine.redo(track) }; Button("Delete Song…", role: .destructive) { engine.delete(track) }
+        } else { Button("Write This Next") { engine.write(track) }; Divider(); Button("Delete Song…", role: .destructive) { engine.delete(track) } }
     }
     func save() {
         let p = NSSavePanel(); p.nameFieldStringValue = "\(engine.album(of: track)?.artist ?? "Musique") - \(track.title).m4a".replacingOccurrences(of: "/", with: "-"); p.allowedContentTypes = [.mpeg4Audio]
